@@ -1,0 +1,393 @@
+"""Deterministic 2D pixel-art kinematic animators (0% diffusion morphing/boiling).
+
+Operates on pristine, grid-snapped RGBA sprites and produces integer-pixel animation
+frames (front/back walk, side pendulum walk, and full 4-directional 16/24-frame sheets)
+that preserve 100% of facial features, armor details, and strict palette membership.
+"""
+
+from __future__ import annotations
+
+import math
+import numpy as np
+from PIL import Image, ImageOps
+
+from pixelgen.models import AnimationTag
+from pixelgen.sanitizer.color import srgb_to_oklab
+from pixelgen.sanitizer.engine import _bbox
+
+
+def _shift_region(
+    src: np.ndarray,
+    mask: np.ndarray,
+    dy: int = 0,
+    dx: int = 0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Shift pixels selected by boolean `mask` by integer (dy, dx) without resampling."""
+    h, w = src.shape[:2]
+    out_rgba = np.zeros_like(src)
+    out_mask = np.zeros((h, w), dtype=bool)
+
+    ys, xs = np.nonzero(mask)
+    if len(ys) == 0:
+        return out_rgba, out_mask
+
+    ny = ys + dy
+    nx = xs + dx
+    valid = (ny >= 0) & (ny < h) & (nx >= 0) & (nx < w)
+    out_rgba[ny[valid], nx[valid]] = src[ys[valid], xs[valid]]
+    out_mask[ny[valid], nx[valid]] = True
+    return out_rgba, out_mask
+
+
+def _darken_within_palette(
+    rgba: np.ndarray, palette_rgb: np.ndarray, lightness_delta: float = 0.12
+) -> np.ndarray:
+    """Shift opaque pixels one shade darker strictly within `palette_rgb` (0 off-palette colors)."""
+    out = rgba.copy()
+    opaque = out[..., 3] >= 128
+    if not np.any(opaque) or len(palette_rgb) == 0:
+        return out
+
+    pal_ok = srgb_to_oklab(palette_rgb)
+    src_ok = srgb_to_oklab(out[opaque, :3])
+    target_ok = src_ok.copy()
+    target_ok[:, 0] = np.maximum(0.0, target_ok[:, 0] - lightness_delta)
+
+    diff = target_ok[:, None, :] - pal_ok[None, :, :]
+    nearest = np.argmin(np.sum(diff * diff, axis=-1), axis=-1)
+    out[opaque, :3] = palette_rgb[nearest]
+    return out
+
+
+def animate_walk_cycle_4f(
+    base_sprite: Image.Image,
+    leg_ratio: float = 0.24,
+    step_lift_px: int = 2,
+    body_bob_px: int = 1,
+    arm_swing_px: int = 1,
+    n_frames: int = 4,
+) -> list[Image.Image]:
+    """Build a crisp procedural front/back top-down RPG walk cycle from 1 sprite.
+
+    Uses sinusoidal leg lift + weapon-immune head center + subtle opposite arm swing + body bob.
+    Guarantees 0% face/eyes/armor morphing and 0 new colors.
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    box = _bbox(arr)
+    if box is None:
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    y0, y1, x0, x1 = box
+    sprite_h = y1 - y0
+    # Compute horizontal center from the head/upper-torso (top 35%) so wide weapons/axes don't skew cx
+    head_y1 = y0 + max(4, int(round(sprite_h * 0.35)))
+    head_xs = np.nonzero(arr[y0:head_y1, :, 3] >= 128)[1]
+    cx = int(round(float(np.mean(head_xs)))) if len(head_xs) > 0 else (x0 + x1) // 2
+    head_w = (int(head_xs.max()) - int(head_xs.min()) + 1) if len(head_xs) > 0 else (x1 - x0) // 2
+
+    leg_split_y = y1 - max(3, int(round(sprite_h * leg_ratio)))
+    arm_top_y = y0 + int(round(sprite_h * 0.42))
+    arm_half_w = max(3, int(round(head_w * 0.55)))
+
+    h, w = arr.shape[:2]
+    opaque = arr[..., 3] >= 128
+    yy, xx = np.indices((h, w))
+
+    left_leg_mask = opaque & (yy >= leg_split_y) & (xx < cx)
+    right_leg_mask = opaque & (yy >= leg_split_y) & (xx >= cx)
+
+    # Outer arm/weapon bands below shoulders for subtle opposite swing
+    left_arm_mask = opaque & (yy >= arm_top_y) & (yy < leg_split_y) & (xx < cx - arm_half_w)
+    right_arm_mask = opaque & (yy >= arm_top_y) & (yy < leg_split_y) & (xx > cx + arm_half_w)
+    core_upper_mask = opaque & (yy < leg_split_y) & ~left_arm_mask & ~right_arm_mask
+
+    frames: list[Image.Image] = []
+    # Phase offset so frame 1 (idx=1) lands on exact neutral (sin=0) for 4-frame [Left, Neutral, Right, Neutral]
+    for i in range(n_frames):
+        phase = (2.0 * math.pi * i / n_frames) + (math.pi / 2.0)
+        s = math.sin(phase)
+        if abs(s) < 1e-6:
+            frames.append(Image.fromarray(arr.copy(), mode="RGBA"))
+            continue
+
+        l_dy = -int(round(max(0.0, s) * step_lift_px))
+        r_dy = -int(round(max(0.0, -s) * step_lift_px))
+        bob = int(round(abs(s) * body_bob_px))
+        la_dy = bob + int(round(-s * arm_swing_px))
+        ra_dy = bob + int(round(s * arm_swing_px))
+
+        canvas = np.zeros_like(arr)
+        l_rgba, l_m = _shift_region(arr, left_leg_mask, dy=l_dy)
+        r_rgba, r_m = _shift_region(arr, right_leg_mask, dy=r_dy)
+        la_rgba, la_m = _shift_region(arr, left_arm_mask, dy=la_dy)
+        ra_rgba, ra_m = _shift_region(arr, right_arm_mask, dy=ra_dy)
+        u_rgba, u_m = _shift_region(arr, core_upper_mask, dy=bob)
+
+        # Draw planted leg -> lifted leg -> swinging arms -> core torso/head on top
+        if s > 0:
+            canvas[r_m] = r_rgba[r_m]
+            canvas[l_m] = l_rgba[l_m]
+        else:
+            canvas[l_m] = l_rgba[l_m]
+            canvas[r_m] = r_rgba[r_m]
+
+        canvas[la_m] = la_rgba[la_m]
+        canvas[ra_m] = ra_rgba[ra_m]
+        canvas[u_m] = u_rgba[u_m]
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+
+    return frames
+
+
+def animate_walk_side(
+    base_sprite: Image.Image,
+    palette_rgb: np.ndarray | None = None,
+    leg_ratio: float = 0.25,
+    stride_px: int = 2,
+    step_lift_px: int = 1,
+    body_bob_px: int = 1,
+    n_frames: int = 4,
+) -> list[Image.Image]:
+    """Build a crisp procedural side-profile walk cycle without duplicating already-separated boots."""
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    box = _bbox(arr)
+    if box is None:
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    y0, y1, _x0, _x1 = box
+    sprite_h = y1 - y0
+    leg_split_y = y1 - max(3, int(round(sprite_h * leg_ratio)))
+
+    h, w = arr.shape[:2]
+    opaque = arr[..., 3] >= 128
+    yy, xx = np.indices((h, w))
+
+    upper_mask = opaque & (yy < leg_split_y)
+    leg_mask = opaque & (yy >= leg_split_y)
+    if not np.any(leg_mask):
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    # Extract palette from sprite if not provided, so far-leg darkening stays 100% on-palette
+    if palette_rgb is None:
+        pal = np.unique(arr[opaque, :3], axis=0)
+    else:
+        pal = palette_rgb
+    far_leg_src = _darken_within_palette(arr, pal, lightness_delta=0.10)
+
+    # Detect whether the side sprite ALREADY shows two distinct boots side-by-side.
+    # Duplicating an already-2-boot block produces a 3-4 legged centipede blob!
+    leg_xs = xx[leg_mask]
+    leg_x0, leg_x1 = int(leg_xs.min()), int(leg_xs.max())
+    leg_w = leg_x1 - leg_x0 + 1
+    body_w = max(1, int(_x1 - _x0 + 1))
+
+    # If legs span >= 38% of sprite width (or >= 7px), split into left/right leg cleanly.
+    # Only duplicate when the profile genuinely overlaps both legs into a single narrow column.
+    if leg_w >= max(7, int(round(body_w * 0.38))):
+        split_x = (leg_x0 + leg_x1) // 2
+        left_leg_mask = leg_mask & (xx <= split_x)
+        right_leg_mask = leg_mask & (xx > split_x)
+    else:
+        left_leg_mask = leg_mask
+        right_leg_mask = leg_mask
+
+    frames: list[Image.Image] = []
+    for i in range(n_frames):
+        phase = (2.0 * math.pi * i / n_frames) + (math.pi / 2.0)
+        s = math.sin(phase)
+        if abs(s) < 1e-6:
+            frames.append(Image.fromarray(arr.copy(), mode="RGBA"))
+            continue
+
+        # Scissors swing: when s > 0, right leg steps forward/up and left leg pushes back;
+        # when s < 0, they swap roles, and the receding leg is darkened for depth clarity.
+        r_dx = int(round(s * stride_px))
+        r_dy = -int(round(max(0.0, s) * step_lift_px))
+        l_dx = -r_dx
+        l_dy = -int(round(max(0.0, -s) * step_lift_px))
+        bob = int(round(abs(s) * body_bob_px))
+
+        canvas = np.zeros_like(arr)
+        l_src = far_leg_src if s > 0 else arr
+        r_src = arr if s > 0 else far_leg_src
+
+        l_rgba, l_m = _shift_region(l_src, left_leg_mask, dy=l_dy, dx=l_dx)
+        r_rgba, r_m = _shift_region(r_src, right_leg_mask, dy=r_dy, dx=r_dx)
+        u_rgba, u_m = _shift_region(arr, upper_mask, dy=bob, dx=0)
+
+        # Painter's order: receding leg first -> leading leg -> upper body on top
+        if s > 0:
+            canvas[l_m] = l_rgba[l_m]
+            canvas[r_m] = r_rgba[r_m]
+        else:
+            canvas[r_m] = r_rgba[r_m]
+            canvas[l_m] = l_rgba[l_m]
+        canvas[u_m] = u_rgba[u_m]
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+
+    return frames
+
+
+def animate_walk_4dir(
+    front_sprite: Image.Image,
+    back_sprite: Image.Image,
+    right_sprite: Image.Image,
+    palette_rgb: np.ndarray | None = None,
+    n_frames: int = 4,
+    duration_ms: int = 150,
+    step_lift_px: int = 2,
+    stride_px: int = 2,
+    body_bob_px: int = 1,
+) -> tuple[list[Image.Image], list[AnimationTag]]:
+    """Assemble a unified 4-directional walk spritesheet (walk_down, walk_up, walk_right, walk_left)."""
+    walk_down = animate_walk_cycle_4f(
+        front_sprite, step_lift_px=step_lift_px, body_bob_px=body_bob_px, n_frames=n_frames
+    )
+    walk_up = animate_walk_cycle_4f(
+        back_sprite, step_lift_px=step_lift_px, body_bob_px=body_bob_px, n_frames=n_frames
+    )
+    walk_right = animate_walk_side(
+        right_sprite,
+        palette_rgb=palette_rgb,
+        stride_px=stride_px,
+        step_lift_px=max(1, step_lift_px - 1),
+        body_bob_px=body_bob_px,
+        n_frames=n_frames,
+    )
+    walk_left = [ImageOps.mirror(f) for f in walk_right]
+
+    all_frames = walk_down + walk_up + walk_right + walk_left
+    tags = [
+        AnimationTag(name="walk_down", from_frame=0, to_frame=n_frames - 1, duration_ms=duration_ms),
+        AnimationTag(name="walk_up", from_frame=n_frames, to_frame=2 * n_frames - 1, duration_ms=duration_ms),
+        AnimationTag(name="walk_right", from_frame=2 * n_frames, to_frame=3 * n_frames - 1, duration_ms=duration_ms),
+        AnimationTag(name="walk_left", from_frame=3 * n_frames, to_frame=4 * n_frames - 1, duration_ms=duration_ms),
+    ]
+    return all_frames, tags
+
+
+def animate_idle(base_sprite: Image.Image, n_frames: int = 2) -> list[Image.Image]:
+    """Subtle 1px breathing idle animation (feet rock-solid on ground, upper torso/head breathes)."""
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    box = _bbox(arr)
+    if box is None:
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    y0, y1, _x0, _x1 = box
+    split_y = y1 - max(4, int(round((y1 - y0) * 0.28)))
+    h, w = arr.shape[:2]
+    opaque = arr[..., 3] >= 128
+    yy, _xx = np.indices((h, w))
+    upper_mask = opaque & (yy < split_y)
+    lower_mask = opaque & (yy >= split_y)
+
+    frames: list[Image.Image] = []
+    for i in range(n_frames):
+        dy = 1 if (i % 2 == 1) else 0
+        if dy == 0:
+            frames.append(Image.fromarray(arr.copy(), mode="RGBA"))
+            continue
+        canvas = np.zeros_like(arr)
+        canvas[lower_mask] = arr[lower_mask]
+        u_rgba, u_m = _shift_region(arr, upper_mask, dy=dy)
+        canvas[u_m] = u_rgba[u_m]
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
+def animate_hit(
+    base_sprite: Image.Image, palette_rgb: np.ndarray | None = None
+) -> list[Image.Image]:
+    """2-frame damage feedback: [brightest-palette flash + recoil, staggered recoil]."""
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    opaque = arr[..., 3] >= 128
+    if not np.any(opaque):
+        return [base_sprite.copy(), base_sprite.copy()]
+
+    pal = palette_rgb if (palette_rgb is not None and len(palette_rgb) > 0) else np.unique(arr[opaque, :3], axis=0)
+    brightest_rgb = pal[int(np.argmax(srgb_to_oklab(pal)[:, 0]))]
+
+    flash_src = arr.copy()
+    flash_src[opaque, :3] = brightest_rgb
+    f0_arr, _ = _shift_region(flash_src, opaque, dy=-1, dx=-2)
+    f1_arr, _ = _shift_region(arr, opaque, dy=0, dx=-1)
+    return [Image.fromarray(f0_arr, mode="RGBA"), Image.fromarray(f1_arr, mode="RGBA")]
+
+
+def animate_death(
+    base_sprite: Image.Image, palette_rgb: np.ndarray | None = None
+) -> list[Image.Image]:
+    """4-frame retro pixel-dissolve death animation (0 off-palette colors, crisp Bayer dissolve)."""
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    opaque = arr[..., 3] >= 128
+    if not np.any(opaque):
+        return [base_sprite.copy() for _ in range(4)]
+
+    pal = palette_rgb if (palette_rgb is not None and len(palette_rgb) > 0) else np.unique(arr[opaque, :3], axis=0)
+    brightest_rgb = pal[int(np.argmax(srgb_to_oklab(pal)[:, 0]))]
+
+    h, w = arr.shape[:2]
+    # 4x4 deterministic Bayer threshold map (0..15) for crisp retro pixel dissolve
+    bayer4 = np.array(
+        [
+            [0, 8, 2, 10],
+            [12, 4, 14, 6],
+            [3, 11, 1, 9],
+            [15, 7, 13, 5],
+        ],
+        dtype=np.uint8,
+    )
+    tile = np.tile(bayer4, ((h + 3) // 4, (w + 3) // 4))[:h, :w]
+
+    # Frame 0: bright hit flash
+    f0 = arr.copy()
+    f0[opaque, :3] = brightest_rgb
+
+    frames = [Image.fromarray(f0, mode="RGBA")]
+    for drop_y, threshold in ((2, 5), (4, 10), (6, 14)):
+        keep = opaque & (tile >= threshold)
+        shifted, _ = _shift_region(arr, keep, dy=drop_y)
+        frames.append(Image.fromarray(shifted, mode="RGBA"))
+    return frames
+
+
+def build_animation_suite(
+    base_sprite: Image.Image,
+    animations: list[str],
+    palette_rgb: np.ndarray | None = None,
+    walk_frames: int = 4,
+    duration_ms: int = 150,
+    side_view: bool = False,
+) -> tuple[list[Image.Image], list[AnimationTag]]:
+    """Compose any combination of ['idle', 'walk', 'hit', 'death'] into one spritesheet + tags."""
+    all_frames: list[Image.Image] = []
+    tags: list[AnimationTag] = []
+
+    for anim_name in animations:
+        key = anim_name.lower().strip()
+        start = len(all_frames)
+        if key == "idle":
+            seq = animate_idle(base_sprite, n_frames=2)
+            dur = max(200, duration_ms * 2)
+        elif key == "walk":
+            seq = (
+                animate_walk_side(base_sprite, palette_rgb=palette_rgb, n_frames=walk_frames)
+                if side_view
+                else animate_walk_cycle_4f(base_sprite, n_frames=walk_frames)
+            )
+            dur = duration_ms
+        elif key == "hit":
+            seq = animate_hit(base_sprite, palette_rgb=palette_rgb)
+            dur = 90
+        elif key == "death":
+            seq = animate_death(base_sprite, palette_rgb=palette_rgb)
+            dur = 120
+        else:
+            raise ValueError(f"Unknown procedural animation '{anim_name}'. Valid: idle, walk, hit, death")
+
+        all_frames.extend(seq)
+        tags.append(
+            AnimationTag(name=key, from_frame=start, to_frame=len(all_frames) - 1, duration_ms=dur)
+        )
+
+    return all_frames, tags

@@ -1,0 +1,405 @@
+﻿"""End-to-end invariant tests for PixelSanitizer and AsepriteExporter."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from pixelgen.aseprite import export_to_aseprite
+from pixelgen.config import PipelineConfig
+from pixelgen.models import AnimationTag, OutlineMode, PivotMode, SanitizerConfig, SpriteSpec
+from pixelgen.sanitizer import load_palette, sanitize_spritesheet
+from pixelgen.sanitizer.engine import detect_virtual_grid
+
+
+def test_virtual_grid_detection_avoids_harmonics() -> None:
+    rng = np.random.default_rng(7)
+    base = rng.integers(0, 256, size=(32, 32, 3), dtype=np.uint8)
+    upscaled = np.repeat(np.repeat(base, 8, axis=0), 8, axis=1)
+    rgba = np.concatenate([upscaled, np.full((256, 256, 1), 255, dtype=np.uint8)], axis=-1)
+    detected = detect_virtual_grid(rgba)
+    assert detected is not None
+    step, _ox, _oy = detected
+    assert step == 8, f"Expected native step=8 (not harmonic 16), got {step}"
+
+
+def _make_dirty_vampire_sheet() -> Image.Image:
+    """Synthesize a noisy, anti-aliased 1024x256 4-frame top-down vampire sheet (simulating ComfyUI)."""
+    cell = 256
+    sheet = Image.new("RGBA", (cell * 4, cell), (185, 190, 198, 255))
+    draw = ImageDraw.Draw(sheet)
+
+    leg_offsets = [(-14, 14), (0, 0), (14, -14), (0, 0)]
+    bob_offsets = [0, -6, 0, -6]
+
+    for i in range(4):
+        ox = i * cell + cell // 2
+        oy = cell // 2 + bob_offsets[i]
+        left_dy, right_dy = leg_offsets[i]
+
+        # Dark purple vampire cape
+        draw.polygon(
+            [(ox - 54, oy - 18), (ox + 54, oy - 18), (ox + 68, oy + 78), (ox - 68, oy + 78)],
+            fill=(62, 38, 78, 255),
+        )
+        # Crimson inner tunic
+        draw.rounded_rectangle([ox - 34, oy - 12, ox + 34, oy + 58], radius=14, fill=(168, 36, 48, 255))
+        # Boots
+        draw.ellipse([ox - 30, oy + 62 + left_dy, ox - 6, oy + 92 + left_dy], fill=(38, 28, 42, 255))
+        draw.ellipse([ox + 6, oy + 62 + right_dy, ox + 30, oy + 92 + right_dy], fill=(38, 28, 42, 255))
+        # Pale head (top-down 3/4 large chibi proportions)
+        draw.ellipse([ox - 42, oy - 82, ox + 42, oy - 4], fill=(238, 224, 232, 255))
+        # Hair widow's peak
+        draw.pieslice([ox - 44, oy - 86, ox + 44, oy - 12], start=180, end=360, fill=(32, 24, 38, 255))
+        # Glowing crimson eyes
+        draw.ellipse([ox - 20, oy - 44, ox - 8, oy - 32], fill=(235, 55, 65, 255))
+        draw.ellipse([ox + 8, oy - 44, ox + 20, oy - 32], fill=(235, 55, 65, 255))
+
+    # Simulate diffusion softness + slight pixel noise
+    blurred = sheet.filter(ImageFilter.GaussianBlur(radius=1.8))
+    arr = np.asarray(blurred, dtype=np.int16)
+    rng = np.random.default_rng(42)
+    noise = rng.integers(-4, 5, size=(arr.shape[0], arr.shape[1], 3), dtype=np.int16)
+    arr[..., :3] = np.clip(arr[..., :3] + noise, 0, 255)
+    return Image.fromarray(arr.astype(np.uint8), mode="RGBA")
+
+
+def test_sanitizer_hard_invariants() -> None:
+    raw = _make_dirty_vampire_sheet()
+    spec = SpriteSpec(
+        name="vampire_test",
+        frame_count=4,
+        grid_cols=4,
+        grid_rows=1,
+        animations=[AnimationTag(name="walk", from_frame=0, to_frame=3, duration_ms=140)],
+        sanitizer=SanitizerConfig(
+            target_width=32,
+            target_height=32,
+            palette_name="vampire_32",
+            outline=OutlineMode.BLACK,
+            pivot=PivotMode.BOTTOM_CENTER,
+            padding=1,
+        ),
+    )
+
+    frames, palette_hex = sanitize_spritesheet(raw, spec)
+    palette_rgb, _ = load_palette("vampire_32")
+    allowed_colors = {tuple(int(c) for c in row) for row in palette_rgb}
+
+    assert len(frames) == 4
+    assert len(palette_hex) == 32
+
+    bottom_rows: list[int] = []
+    for frame in frames:
+        assert frame.size == (32, 32)
+        arr = np.asarray(frame, dtype=np.uint8)
+
+        # Invariant 1: strictly binary alpha (0 or 255)
+        unique_alphas = set(np.unique(arr[..., 3]).tolist())
+        assert unique_alphas <= {0, 255}, f"Found semi-transparent pixels: {unique_alphas}"
+
+        # Invariant 2: non-empty sprite
+        opaque_ys, opaque_xs = np.nonzero(arr[..., 3] == 255)
+        assert len(opaque_ys) > 50, "Sprite frame unexpectedly empty"
+
+        # Invariant 3: 100% strict palette membership
+        opaque_rgb = arr[opaque_ys, opaque_xs, :3]
+        for rgb in np.unique(opaque_rgb, axis=0):
+            assert tuple(int(c) for c in rgb) in allowed_colors, f"Off-palette color: {rgb}"
+
+        bottom_rows.append(int(opaque_ys.max()))
+
+    # Invariant 4: unified foot pivot (all frames anchored to the exact same bottom row)
+    assert len(set(bottom_rows)) == 1, f"Foot pivot drifted across frames: {bottom_rows}"
+
+
+def test_aseprite_headless_export(tmp_path: Path) -> None:
+    raw = _make_dirty_vampire_sheet()
+    spec = SpriteSpec(
+        name="vampire_walk_demo",
+        frame_count=4,
+        grid_cols=4,
+        grid_rows=1,
+        animations=[AnimationTag(name="walk", from_frame=0, to_frame=3, duration_ms=140)],
+        sanitizer=SanitizerConfig(
+            target_width=32,
+            target_height=32,
+            palette_name="vampire_32",
+            outline=OutlineMode.BLACK,
+            pivot=PivotMode.BOTTOM_CENTER,
+        ),
+    )
+
+    frames, palette_hex = sanitize_spritesheet(raw, spec)
+    result = export_to_aseprite(
+        frames=frames,
+        palette_hex=palette_hex,
+        spec=spec,
+        config=PipelineConfig(),
+        out_dir=tmp_path,
+    )
+
+    assert result.aseprite_path.is_file()
+    assert result.sheet_png_path.is_file()
+    assert result.atlas_json_path.is_file()
+    assert result.preview_png_path is not None and result.preview_png_path.is_file()
+
+    # Check exported sheet dimensions (4 frames * 32px = 128x32)
+    sheet_img = Image.open(result.sheet_png_path)
+    assert sheet_img.size == (128, 32)
+
+    # Check exported JSON atlas structure & animation tags
+    atlas = json.loads(result.atlas_json_path.read_text(encoding="utf-8"))
+    assert len(atlas["frames"]) == 4
+    tags = atlas["meta"]["frameTags"]
+    assert len(tags) == 1
+    assert tags[0]["name"] == "walk"
+    assert tags[0]["from"] == 0
+    assert tags[0]["to"] == 3
+    assert all(f["duration"] == 140 for f in atlas["frames"])
+
+
+def test_archetypes_templates_and_static_prop_workflow(tmp_path: Path) -> None:
+    from pixelgen.comfy import (
+        GenerationParams,
+        build_sdxl_pixel_sheet_workflow,
+        ensure_default_templates,
+    )
+
+    templates = ensure_default_templates()
+    expected = {
+        "humanoid_walk_2x2",
+        "bat_flap_2x2",
+        "slime_bounce_2x2",
+        "quadruped_walk_2x2",
+        "boss_idle_2x2",
+    }
+    assert set(templates.keys()) == expected
+    for path in templates.values():
+        assert path.is_file()
+        assert Image.open(path).size == (1024, 1024)
+
+    # Static prop workflow must NOT include ControlNet nodes or leak 'walking' text
+    wf = build_sdxl_pixel_sheet_workflow(
+        GenerationParams(prompt="glowing ruby blood potion", archetype="static_prop", controlnet_strength=0.0),
+        control_image_name=None,
+    )
+    assert "6" not in wf and "7" not in wf and "8" not in wf
+    pos_text = wf["3"]["inputs"]["text"].lower()
+    assert "walking" not in pos_text
+    assert "2x2" not in pos_text
+
+    # 1x1 16x16 static prop sanitize + Aseprite export
+    prop_img = Image.new("RGBA", (256, 256), (240, 240, 240, 255))
+    draw = ImageDraw.Draw(prop_img)
+    draw.ellipse([70, 90, 186, 210], fill=(195, 35, 50, 255))
+    draw.rectangle([108, 46, 148, 96], fill=(160, 120, 80, 255))
+
+    spec = SpriteSpec(
+        name="blood_potion_16",
+        frame_count=1,
+        grid_cols=1,
+        grid_rows=1,
+        animations=[AnimationTag(name="static", from_frame=0, to_frame=0, duration_ms=100)],
+        sanitizer=SanitizerConfig(
+            target_width=16,
+            target_height=16,
+            palette_name="vampire_32",
+            outline=OutlineMode.BLACK,
+            pivot=PivotMode.CENTER,
+        ),
+    )
+    frames, palette_hex = sanitize_spritesheet(prop_img, spec)
+    result = export_to_aseprite(frames, palette_hex, spec, PipelineConfig(), out_dir=tmp_path)
+    assert Image.open(result.sheet_png_path).size == (16, 16)
+    assert result.aseprite_path.is_file()
+
+
+def test_deterministic_walk_rig_preserves_palette_and_dimensions() -> None:
+    from pixelgen.sanitizer import animate_walk_cycle_4f
+
+    base = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(base)
+    draw.rectangle([10, 4, 21, 20], fill=(168, 38, 51, 255))
+    draw.rectangle([11, 21, 14, 29], fill=(43, 28, 23, 255))
+    draw.rectangle([17, 21, 20, 29], fill=(43, 28, 23, 255))
+
+    base_colors = set(tuple(int(c) for c in row) for row in np.unique(np.asarray(base).reshape(-1, 4), axis=0))
+    walk_frames = animate_walk_cycle_4f(base, step_lift_px=2, body_bob_px=1)
+
+    assert len(walk_frames) == 4
+    # Neutral frames (1 and 3) must be pixel-for-pixel identical to base
+    assert np.array_equal(np.asarray(walk_frames[1]), np.asarray(base))
+    assert np.array_equal(np.asarray(walk_frames[3]), np.asarray(base))
+    # Stepping frames must differ from neutral and invent ZERO new colors
+    assert not np.array_equal(np.asarray(walk_frames[0]), np.asarray(base))
+    assert not np.array_equal(np.asarray(walk_frames[2]), np.asarray(base))
+    for frame in walk_frames:
+        assert frame.size == (32, 32)
+        colors = set(tuple(int(c) for c in row) for row in np.unique(np.asarray(frame).reshape(-1, 4), axis=0))
+        assert colors <= base_colors, f"Animator invented off-palette colors: {colors - base_colors}"
+
+
+def test_batch_manifest_parsing() -> None:
+    from pixelgen.batch import load_batch_manifest
+    from pixelgen.runner import RecipeMode
+
+    manifest = load_batch_manifest(Path(__file__).resolve().parents[1] / "bestiary.example.yaml")
+    assert len(manifest.assets) == 3
+    assert [a.mode for a in manifest.assets] == [
+        RecipeMode.HERO,
+        RecipeMode.ARCHETYPE,
+        RecipeMode.STATIC,
+    ]
+
+
+def test_style_presets_and_three_mode_palette_engine() -> None:
+    from pixelgen.models import PaletteMode, PaletteSpec
+    from pixelgen.presets import list_style_presets
+    from pixelgen.sanitizer.color import resolve_palette
+
+    styles = list_style_presets()
+    assert {"snes_topdown", "downwell_3color", "sidescroller_gothic"} <= set(styles.keys())
+
+    # Synthetic image with black, white, red, AND bright cyan (missing from downwell_3)
+    img = np.zeros((16, 16, 4), dtype=np.uint8)
+    img[:, :, 3] = 255
+    img[0:4, :, :3] = (20, 16, 19)
+    img[4:8, :, :3] = (255, 255, 255)
+    img[8:12, :, :3] = (224, 40, 56)
+    img[12:16, :, :3] = (0, 230, 240)  # high-error cyan
+
+    # 1. STRICT 3-color mode must NEVER exceed 3 colors
+    rgb_strict, hex_strict, _ = resolve_palette(
+        [img], PaletteSpec(mode=PaletteMode.STRICT, base="downwell_3")
+    )
+    assert len(rgb_strict) == 3
+    assert len(hex_strict) == 3
+
+    # 2. EXPANDABLE mode keeps all 3 base colors and adds missing cyan up to max_colors=5
+    rgb_exp, hex_exp, _ = resolve_palette(
+        [img],
+        PaletteSpec(mode=PaletteMode.EXPANDABLE, base="downwell_3", max_colors=5, expand_threshold=0.08),
+    )
+    assert len(rgb_exp) > 3 and len(rgb_exp) <= 5
+    assert set(hex_strict) <= set(hex_exp)
+
+    # 3. EXPANDABLE mode adds ZERO colors when image already fits base palette
+    img_exact = img.copy()
+    img_exact[12:16, :, :3] = (224, 40, 56)
+    rgb_noexp, _, _ = resolve_palette(
+        [img_exact],
+        PaletteSpec(mode=PaletteMode.EXPANDABLE, base="downwell_3", max_colors=8, expand_threshold=0.08),
+    )
+    assert len(rgb_noexp) == 3
+
+
+def test_composable_animation_suite_invariants() -> None:
+    from pixelgen.sanitizer import build_animation_suite
+
+    base = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(base)
+    draw.rectangle([10, 4, 21, 20], fill=(224, 40, 56, 255))
+    draw.rectangle([11, 21, 14, 29], fill=(20, 16, 19, 255))
+    draw.rectangle([17, 21, 20, 29], fill=(20, 16, 19, 255))
+
+    pal_rgb = np.asarray([[20, 16, 19], [224, 40, 56], [255, 255, 255]], dtype=np.uint8)
+    allowed = {tuple(int(c) for c in row) for row in pal_rgb}
+
+    frames, tags = build_animation_suite(
+        base, animations=["idle", "walk", "hit", "death"], palette_rgb=pal_rgb
+    )
+    assert [t.name for t in tags] == ["idle", "walk", "hit", "death"]
+    assert len(frames) == 2 + 4 + 2 + 4
+    for f in frames:
+        arr = np.asarray(f)
+        opaque = arr[arr[..., 3] == 255, :3]
+        for rgb in np.unique(opaque, axis=0):
+            assert tuple(int(c) for c in rgb) in allowed
+
+
+def test_4dir_procedural_walk_animator_invariants() -> None:
+    from pixelgen.sanitizer import animate_walk_4dir
+
+    base = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(base)
+    draw.rectangle([10, 4, 21, 20], fill=(168, 38, 51, 255))
+    draw.rectangle([11, 21, 14, 29], fill=(84, 54, 40, 255))
+    draw.rectangle([17, 21, 20, 29], fill=(84, 54, 40, 255))
+
+    pal_rgb = np.asarray([[20, 16, 19], [43, 28, 23], [84, 54, 40], [168, 38, 51]], dtype=np.uint8)
+    allowed = {tuple(int(c) for c in row) for row in pal_rgb}
+
+    frames, tags = animate_walk_4dir(base, base, base, palette_rgb=pal_rgb, n_frames=4)
+    assert len(frames) == 16
+    assert [t.name for t in tags] == ["walk_down", "walk_up", "walk_right", "walk_left"]
+    for f in frames:
+        arr = np.asarray(f)
+        opaque = arr[arr[..., 3] == 255, :3]
+        for rgb in np.unique(opaque, axis=0):
+            assert tuple(int(c) for c in rgb) in allowed
+
+
+def test_front_contour_and_view_consistency_scorer(tmp_path: Path) -> None:
+    from pixelgen.comfy import extract_front_outer_contour, generate_matched_side_silhouette
+    from pixelgen.runner import score_view_candidate
+
+    front = np.zeros((128, 128, 4), dtype=np.uint8)
+    front[20:110, 40:88, :3] = (140, 140, 150)
+    front[20:110, 40:88, 3] = 255
+
+    contour_p = extract_front_outer_contour(front, tmp_path / "contour.png")
+    side_p = generate_matched_side_silhouette(front, tmp_path / "side.png")
+    assert contour_p.is_file() and Image.open(contour_p).size == (128, 128)
+    assert side_p.is_file() and Image.open(side_p).size == (128, 128)
+
+    # Identical silhouette & color must score near 1.0, wrong color/size much lower
+    wrong = np.zeros((128, 128, 4), dtype=np.uint8)
+    wrong[60:90, 50:70, :3] = (20, 220, 40)
+    wrong[60:90, 50:70, 3] = 255
+    assert score_view_candidate(front, front, is_back=True) > 0.95
+    assert score_view_candidate(front, wrong, is_back=True) < 0.45
+
+
+def test_mesh3d_orthographic_contour_renderer(tmp_path: Path) -> None:
+    import trimesh
+    from pixelgen.mesh3d import render_mesh_view_contour
+
+    # Asymmetric box (wider in X than Z) so 0° and 90° contours must differ
+    box = trimesh.creation.box(extents=[2.0, 3.0, 0.8])
+    glb_path = tmp_path / "test_char.glb"
+    box.export(glb_path)
+
+    front_p = render_mesh_view_contour(glb_path, azimuth_deg=0.0, save_path=tmp_path / "c0.png", target_size=256)
+    side_p = render_mesh_view_contour(glb_path, azimuth_deg=90.0, save_path=tmp_path / "c90.png", target_size=256)
+
+    arr0 = np.asarray(Image.open(front_p).convert("L"))
+    arr90 = np.asarray(Image.open(side_p).convert("L"))
+    assert arr0.shape == (256, 256)
+    assert arr90.shape == (256, 256)
+    assert (arr0 > 128).sum() > 200, "Front 3D contour is unexpectedly empty"
+    assert (arr90 > 128).sum() > 200, "Side 3D contour is unexpectedly empty"
+    assert not np.array_equal(arr0, arr90), "0° and 90° orthographic contours must differ for an asymmetric mesh"
+
+    from pixelgen.mesh3d import render_mesh_depth_turnaround
+
+    hero = np.zeros((128, 128, 4), dtype=np.uint8)
+    hero[16:112, 40:88, :3] = (180, 90, 60)
+    hero[16:112, 40:88, 3] = 255
+    d_p, i_p, m_p = render_mesh_depth_turnaround(
+        glb_path,
+        hero,
+        depth_save_path=tmp_path / "depth.png",
+        init_save_path=tmp_path / "init.png",
+        mask_save_path=tmp_path / "mask.png",
+        tile_size=128,
+        raster_res=64,
+    )
+    depth_arr = np.asarray(Image.open(d_p).convert("L"))
+    mask_arr = np.asarray(Image.open(m_p).convert("L"))
+    assert depth_arr.shape == (128, 384)
+    assert mask_arr[:, :128].max() == 0, "Slot 0 (Front) must be frozen (mask == 0)"
+    assert mask_arr[:, 128:].min() == 255, "Slots 1 & 2 (Side & Back) must be denoised (mask == 255)"
+    assert depth_arr[:, 128:256].max() > 150, "Middle (Side) 3D depth slot must have bright foreground depth"

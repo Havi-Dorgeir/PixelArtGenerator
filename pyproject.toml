@@ -1,0 +1,35 @@
+[project]
+name = "pixelgen"
+version = "0.1.0"
+description = "Autonomous game-ready pixel art generator pipeline (ComfyUI -> PixelSanitizer -> Aseprite)"
+readme = "README.md"
+authors = [
+    { name = "Havi-Dorgeir", email = "daiduk28@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "rembg>=2.0.92",
+    "trimesh>=5.2.5",
+]
+
+[project.scripts]
+pixelgen = "pixelgen.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "pixelgen"
+module-root = "src"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

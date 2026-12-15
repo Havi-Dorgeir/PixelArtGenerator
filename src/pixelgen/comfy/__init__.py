@@ -1,0 +1,41 @@
+"""ComfyUI headless API client, workflow builders, and 2D pose templates."""
+
+from .client import ComfyClient
+from .launcher import ensure_comfy_running
+from .templates import (
+    ARCHETYPES,
+    SpriteArchetype,
+    ensure_default_templates,
+    extract_front_outer_contour,
+    generate_matched_side_silhouette,
+    generate_single_frame_walk_poses,
+    generate_turnaround_view_silhouettes,
+    get_archetype,
+)
+from .workflows import (
+    GenerationParams,
+    build_hunyuan3d_mesh_workflow,
+    build_sdxl_depth_turnaround_workflow,
+    build_sdxl_hero_workflow,
+    build_sdxl_ipadapter_view_workflow,
+    build_sdxl_pixel_sheet_workflow,
+)
+
+__all__ = [
+    "ARCHETYPES",
+    "ComfyClient",
+    "GenerationParams",
+    "SpriteArchetype",
+    "build_hunyuan3d_mesh_workflow",
+    "build_sdxl_depth_turnaround_workflow",
+    "build_sdxl_hero_workflow",
+    "build_sdxl_ipadapter_view_workflow",
+    "build_sdxl_pixel_sheet_workflow",
+    "ensure_comfy_running",
+    "ensure_default_templates",
+    "extract_front_outer_contour",
+    "generate_matched_side_silhouette",
+    "generate_single_frame_walk_poses",
+    "generate_turnaround_view_silhouettes",
+    "get_archetype",
+]

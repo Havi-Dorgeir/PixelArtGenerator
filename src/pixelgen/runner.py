@@ -1,0 +1,520 @@
+"""Unified Data-Driven PipelineRunner (single execution engine shared by CLI and batch.yaml)."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from pathlib import Path
+import numpy as np
+from PIL import Image
+from pydantic import BaseModel, Field
+
+from pixelgen.aseprite import export_to_aseprite
+from pixelgen.comfy import (
+    ComfyClient,
+    GenerationParams,
+    build_hunyuan3d_mesh_workflow,
+    build_sdxl_depth_turnaround_workflow,
+    build_sdxl_hero_workflow,
+    build_sdxl_ipadapter_view_workflow,
+    build_sdxl_pixel_sheet_workflow,
+    ensure_comfy_running,
+    ensure_default_templates,
+    extract_front_outer_contour,
+    generate_matched_side_silhouette,
+    get_archetype,
+)
+from pixelgen.config import PipelineConfig, TEMPLATES_DIR
+from pixelgen.models import (
+    AnimationTag,
+    BgRemoveMode,
+    ExportResult,
+    OutlineMode,
+    PaletteSpec,
+    PivotMode,
+    SanitizerConfig,
+    SpriteSpec,
+)
+from pixelgen.presets import load_style_preset
+from pixelgen.sanitizer import (
+    animate_walk_4dir,
+    build_animation_suite,
+    sanitize_frames,
+    sanitize_spritesheet,
+)
+from pixelgen.sanitizer.engine import _bbox, remove_background_semantic
+
+
+class RecipeMode(StrEnum):
+    HERO = "hero"              # 1x1 Hero -> composable procedural animations (idle/walk/hit/death)
+    HERO_4DIR = "hero_4dir"    # 1x1 Front -> IP-Adapter Back & Side -> 4-dir procedural walk
+    ARCHETYPE = "archetype"    # 2x2 One-Pass mob (bat_flap, slime_bounce, boss_idle, etc.)
+    STATIC = "static"          # 1x1 static prop / weapon / icon
+    LOCAL_RIG = "local_rig"    # Procedural animations from an existing local PNG (0 GPU)
+
+
+class AssetRecipe(BaseModel):
+    """Complete declarative specification for generating or rigging one game asset."""
+
+    name: str = Field(min_length=1, pattern=r"^[a-zA-Z0-9_\-]+$")
+    prompt: str = Field(default="")
+    mode: RecipeMode = Field(default=RecipeMode.HERO)
+    style: str = Field(default="snes_topdown", description="StylePreset name or YAML path")
+    archetype: str = Field(default="bat_flap")
+    animations: list[str] = Field(
+        default_factory=lambda: ["walk"],
+        description="Procedural animations to compose for 'hero' or 'local_rig': idle, walk, hit, death",
+    )
+    input_path: Path | None = Field(
+        default=None, description="Existing PNG for 'local_rig' or pre-approved Front PNG for 'hero_4dir'"
+    )
+    size: int = Field(default=64, ge=8, le=256)
+    frames_per_anim: int = Field(default=4, ge=2, le=16)
+    view_candidates: int = Field(
+        default=3,
+        ge=1,
+        le=8,
+        description="Number of seed candidates per view (Back/Side) to auto-score & pick best in hero_4dir",
+    )
+    use_3d: bool = Field(
+        default=False,
+        description="Use Hunyuan3D-2.0 Image-to-3D mesh + orthographic 3D contours for true 3D horn/helmet rotation",
+    )
+    palette: PaletteSpec | None = Field(
+        default=None, description="Overrides style.default_palette when provided"
+    )
+    outline: OutlineMode | None = Field(default=None)
+    bg_mode: BgRemoveMode = Field(default=BgRemoveMode.REMBG)
+    seed: int = Field(default=42)
+    steps: int | None = Field(default=None, ge=4, le=60)
+    duration_ms: int = Field(default=150, ge=20, le=5000)
+    side_view: bool = Field(default=False, description="Use side-profile pendulum walk for 'hero'/'local_rig'")
+
+
+def _tight_crop_on_white(img: Image.Image, save_path: Path) -> Path:
+    arr = np.asarray(img.convert("RGBA"), dtype=np.uint8)
+    nobg = remove_background_semantic(arr)
+    box = _bbox(nobg)
+    if box is not None:
+        y0, y1, x0, x1 = box
+        h, w = nobg.shape[:2]
+        crop = Image.fromarray(
+            nobg[max(0, y0 - 24) : min(h, y1 + 24), max(0, x0 - 24) : min(w, x1 + 24)],
+            mode="RGBA",
+        )
+        white = Image.new("RGBA", crop.size, (255, 255, 255, 255))
+        white.alpha_composite(crop)
+        white.convert("RGB").save(save_path, format="PNG")
+    else:
+        img.convert("RGB").save(save_path, format="PNG")
+    return save_path
+
+
+def _hex_to_rgb_array(palette_hex: list[str]) -> np.ndarray:
+    return np.asarray(
+        [(int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)) for h in palette_hex],
+        dtype=np.uint8,
+    )
+
+
+def score_view_candidate(
+    front_nobg: np.ndarray, cand_nobg: np.ndarray, is_back: bool
+) -> float:
+    """Objective consistency score [0..1] combining color histogram overlap, height match, and Back IoU."""
+    from pixelgen.sanitizer.color import srgb_to_oklab
+
+    fbox = _bbox(front_nobg)
+    cbox = _bbox(cand_nobg)
+    if fbox is None or cbox is None:
+        return 0.0
+
+    fh = max(1, fbox[1] - fbox[0])
+    ch = max(1, cbox[1] - cbox[0])
+    height_score = max(0.0, 1.0 - abs(ch - fh) / fh)
+
+    # 3D Oklab color histogram intersection (measures armor/helmet/cape material consistency)
+    f_ok = srgb_to_oklab(front_nobg[front_nobg[..., 3] >= 128, :3])
+    c_ok = srgb_to_oklab(cand_nobg[cand_nobg[..., 3] >= 128, :3])
+    ranges = [(0.0, 1.0), (-0.4, 0.4), (-0.4, 0.4)]
+    fh_hist, _ = np.histogramdd(f_ok, bins=6, range=ranges)
+    ch_hist, _ = np.histogramdd(c_ok, bins=6, range=ranges)
+    fh_hist = fh_hist / max(1.0, float(fh_hist.sum()))
+    ch_hist = ch_hist / max(1.0, float(ch_hist.sum()))
+    color_score = float(np.sum(np.minimum(fh_hist, ch_hist)))
+
+    if not is_back:
+        # Head-only tight-bbox asymmetry check: ignores asymmetrical weapons/capes on the body,
+        # penalizes front-facing impostors (symmetric eyes/beard/helmet) and rewards true side profiles!
+        y0, y1, _, _ = cbox
+        head_y1 = y0 + max(4, int((y1 - y0) * 0.35))
+        head_band = cand_nobg[y0:head_y1]
+        _, hxs = np.nonzero(head_band[..., 3] >= 128)
+        if len(hxs) > 0:
+            crop = head_band[:, int(hxs.min()) : int(hxs.max()) + 1]
+            rgb_crop = crop[..., :3].astype(np.float32) / 255.0
+            alpha_crop = (crop[..., 3:4] >= 128).astype(np.float32)
+            w = crop.shape[1]
+            half = w // 2
+            if half >= 2:
+                left = rgb_crop[:, :half] * alpha_crop[:, :half]
+                right_flip = rgb_crop[:, w - half :][:, ::-1] * alpha_crop[:, w - half :][:, ::-1]
+                union_a = np.maximum(alpha_crop[:, :half], alpha_crop[:, w - half :][:, ::-1])
+                asym = float(np.sum(np.abs(left - right_flip)) / max(1.0, float(union_a.sum()) * 3.0))
+                asym_score = min(1.0, asym / 0.30)
+            else:
+                asym_score = 0.5
+        else:
+            asym_score = 0.5
+        return 0.45 * color_score + 0.30 * height_score + 0.25 * asym_score
+
+    # Back silhouette IoU against horizontally mirrored Front (rewards exact horned helmet + axe-hand swap)
+    f_mask = front_nobg[:, ::-1, 3] >= 128
+    c_mask = cand_nobg[..., 3] >= 128
+    inter = float(np.sum(f_mask & c_mask))
+    union = float(np.sum(f_mask | c_mask))
+    iou = inter / max(1.0, union)
+    return 0.45 * iou + 0.35 * color_score + 0.20 * height_score
+
+
+class PipelineRunner:
+    """Single source of truth for running any AssetRecipe end-to-end."""
+
+    def __init__(self, config: PipelineConfig | None = None) -> None:
+        self.config = config or PipelineConfig()
+
+    def run(
+        self,
+        recipe: AssetRecipe,
+        out_dir: Path | None = None,
+        client: ComfyClient | None = None,
+        auto_start_comfy: bool = True,
+    ) -> ExportResult:
+        style = load_style_preset(recipe.style)
+        target_dir = (out_dir or (self.config.output_dir / recipe.name)).resolve()
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        pal_spec = recipe.palette or style.default_palette
+        outline = recipe.outline if recipe.outline is not None else style.default_outline
+        san_cfg = SanitizerConfig(
+            target_width=recipe.size,
+            target_height=recipe.size,
+            palette=pal_spec,
+            bg_mode=recipe.bg_mode,
+            outline=outline,
+            pivot=PivotMode.CENTER if recipe.mode == RecipeMode.STATIC else PivotMode.BOTTOM_CENTER,
+        )
+
+        # Offline local_rig needs zero ComfyUI connection
+        if recipe.mode == RecipeMode.LOCAL_RIG:
+            if recipe.input_path is None or not recipe.input_path.is_file():
+                raise FileNotFoundError(f"local_rig requires an existing input_path, got: {recipe.input_path}")
+            src = Image.open(recipe.input_path).convert("RGBA")
+            return self._export_procedural_hero(src, recipe, san_cfg, target_dir)
+
+        if client is not None:
+            return self._run_with_comfy(recipe, style, san_cfg, target_dir, client)
+
+        with ensure_comfy_running(self.config, auto_start=auto_start_comfy) as managed_client:
+            return self._run_with_comfy(recipe, style, san_cfg, target_dir, managed_client)
+
+    def _export_procedural_hero(
+        self,
+        raw_img: Image.Image,
+        recipe: AssetRecipe,
+        san_cfg: SanitizerConfig,
+        target_dir: Path,
+    ) -> ExportResult:
+        base_frames, pal_hex = sanitize_frames([np.asarray(raw_img, dtype=np.uint8)], san_cfg)
+        pal_rgb = _hex_to_rgb_array(pal_hex)
+        all_frames, tags = build_animation_suite(
+            base_frames[0],
+            animations=recipe.animations,
+            palette_rgb=pal_rgb,
+            walk_frames=recipe.frames_per_anim,
+            duration_ms=recipe.duration_ms,
+            side_view=recipe.side_view,
+        )
+        spec = SpriteSpec(
+            name=recipe.name,
+            frame_count=len(all_frames),
+            grid_cols=len(all_frames),
+            grid_rows=1,
+            animations=tags,
+            sanitizer=san_cfg,
+        )
+        return export_to_aseprite(all_frames, pal_hex, spec, self.config, out_dir=target_dir)
+
+    def _run_with_comfy(
+        self,
+        recipe: AssetRecipe,
+        style,
+        san_cfg: SanitizerConfig,
+        target_dir: Path,
+        client: ComfyClient,
+    ) -> ExportResult:
+        ensure_default_templates()
+
+        if recipe.mode == RecipeMode.HERO:
+            wf = build_sdxl_hero_workflow(
+                prompt=recipe.prompt,
+                style_preset=style,
+                seed=recipe.seed,
+                steps=recipe.steps,
+                filename_prefix=f"pixelgen_{recipe.name}",
+            )
+            raw_img = client.run_workflow(wf)[0].convert("RGBA")
+            raw_img.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
+            return self._export_procedural_hero(raw_img, recipe, san_cfg, target_dir)
+
+        if recipe.mode == RecipeMode.HERO_4DIR:
+            views_dir = target_dir / "views_raw"
+            views_dir.mkdir(parents=True, exist_ok=True)
+
+            if recipe.input_path and recipe.input_path.is_file():
+                front_raw = Image.open(recipe.input_path).convert("RGBA")
+            else:
+                hero_wf = build_sdxl_hero_workflow(
+                    prompt=recipe.prompt,
+                    style_preset=style,
+                    seed=recipe.seed,
+                    steps=recipe.steps,
+                    filename_prefix=f"pixelgen_{recipe.name}_down",
+                )
+                front_raw = client.run_workflow(hero_wf)[0].convert("RGBA")
+            front_raw.save(views_dir / "front_raw.png", format="PNG")
+            front_nobg = remove_background_semantic(np.asarray(front_raw, dtype=np.uint8))
+
+            # Derive 2D contours OR build true 3D mesh via Hunyuan3D-2.0 and render orthographic 3D contours
+            ref_crop = _tight_crop_on_white(front_raw, views_dir / "ref_cropped.png")
+            ref_up = client.upload_image(ref_crop)
+
+            # 1. BACK VIEW ('up'): Mathematically, orthographic Back (180 deg) outer silhouette == mirrored Front!
+            # Using the exact 2D mirrored contour preserves thin horn tips & exact shoulder width without 3D voxel blunting.
+            front_mirrored = np.ascontiguousarray(front_nobg[:, ::-1, :])
+            back_contour_path = extract_front_outer_contour(
+                front_mirrored, views_dir / "contour_back.png", thickness=5
+            )
+            back_pose_up = client.upload_image(back_contour_path)
+
+            def _pick_best_view(view_name: str, pose_up: str, cn_str: float, base_seed: int) -> Image.Image:
+                n_cand = recipe.view_candidates
+                best_img: Image.Image | None = None
+                best_score = -1.0
+                cand_imgs: list[Image.Image] = []
+                for c_idx in range(n_cand):
+                    c_seed = base_seed + c_idx * 17
+                    print(
+                        f"Rendering '{view_name}' candidate {c_idx + 1}/{n_cand} (seed={c_seed})..."
+                    )
+                    cand_img = client.run_workflow(
+                        build_sdxl_ipadapter_view_workflow(
+                            prompt=recipe.prompt,
+                            ref_image_name=ref_up,
+                            view=view_name,
+                            pose_image_name=pose_up,
+                            style_preset=style,
+                            seed=c_seed,
+                            steps=recipe.steps,
+                            cn_strength=cn_str,
+                            filename_prefix=f"pixelgen_{recipe.name}_{view_name}_c{c_idx}",
+                        )
+                    )[0].convert("RGBA")
+                    cand_imgs.append(cand_img)
+                    cand_nobg = remove_background_semantic(np.asarray(cand_img, dtype=np.uint8))
+                    sc = score_view_candidate(front_nobg, cand_nobg, is_back=(view_name == "up"))
+                    print(f"   candidate {c_idx + 1} consistency score = {sc:.3f}")
+                    if sc > best_score:
+                        best_score = sc
+                        best_img = cand_img
+
+                if len(cand_imgs) > 1:
+                    thumb = 256
+                    strip = Image.new("RGBA", (thumb * len(cand_imgs), thumb), (255, 255, 255, 255))
+                    for i, im in enumerate(cand_imgs):
+                        strip.paste(im.resize((thumb, thumb), Image.Resampling.NEAREST), (i * thumb, 0))
+                    strip.save(views_dir / f"candidates_{view_name}.png", format="PNG")
+                assert best_img is not None
+                return best_img
+
+            back_raw = _pick_best_view("up", back_pose_up, cn_str=0.65, base_seed=recipe.seed)
+            back_raw.save(views_dir / "back_raw.png", format="PNG")
+
+            # 2. SIDE VIEW ('right'): 3D Depth + Cross-View Self-Attention (1280x640 [Frozen Front | Side])
+            #    OR 2D matched open-crown silhouette fallback.
+            if recipe.use_3d:
+                from pixelgen.mesh3d import render_mesh_depth_pair
+
+                glb_path = views_dir / f"{recipe.name}.glb"
+                print("Building 3D mesh via Hunyuan3D-2.0 (Image-to-3D)...")
+                mesh_wf = build_hunyuan3d_mesh_workflow(
+                    ref_image_name=ref_up,
+                    seed=recipe.seed,
+                    filename_prefix=f"pixelgen_3d/{recipe.name}",
+                )
+                client.run_workflow_for_file(mesh_wf, glb_path, max_wait_sec=300.0)
+                print(f"Saved 3D mesh: {glb_path}")
+
+                depth_path, init_path, mask_path = render_mesh_depth_pair(
+                    glb_path,
+                    front_nobg,
+                    azimuth_deg=90.0,
+                    depth_save_path=views_dir / "pair_depth_right.png",
+                    init_save_path=views_dir / "pair_init_right.png",
+                    mask_save_path=views_dir / "pair_mask_right.png",
+                    tile_size=640,
+                )
+                depth_up = client.upload_image(depth_path)
+                init_up = client.upload_image(init_path)
+                mask_up = client.upload_image(mask_path)
+
+                init_im = Image.open(init_path).convert("RGBA")
+                tile_sz = init_im.height
+                front_tile_nobg = remove_background_semantic(
+                    np.asarray(init_im.crop((0, 0, tile_sz, tile_sz)), dtype=np.uint8)
+                )
+
+                n_cand = recipe.view_candidates
+                best_right: Image.Image | None = None
+                best_right_score = -1.0
+                cand_rights: list[Image.Image] = []
+
+                for c_idx in range(n_cand):
+                    c_seed = recipe.seed + 100 + c_idx * 17
+                    print(
+                        f"Rendering 3D-Depth Cross-View 'right' candidate {c_idx + 1}/{n_cand} (seed={c_seed})..."
+                    )
+                    pair_img = client.run_workflow(
+                        build_sdxl_depth_turnaround_workflow(
+                            prompt=recipe.prompt,
+                            init_sheet_name=init_up,
+                            mask_sheet_name=mask_up,
+                            depth_sheet_name=depth_up,
+                            ref_image_name=ref_up,
+                            style_preset=style,
+                            seed=c_seed,
+                            steps=recipe.steps,
+                            filename_prefix=f"pixelgen_{recipe.name}_3d_right_c{c_idx}",
+                        )
+                    )[0].convert("RGBA")
+                    pair_img.save(views_dir / f"pair_raw_right_c{c_idx}.png", format="PNG")
+
+                    r_tile = pair_img.crop((tile_sz, 0, tile_sz * 2, tile_sz))
+                    cand_rights.append(r_tile)
+                    r_sc = score_view_candidate(
+                        front_tile_nobg,
+                        remove_background_semantic(np.asarray(r_tile, dtype=np.uint8)),
+                        is_back=False,
+                    )
+                    print(f"   candidate {c_idx + 1}: right score = {r_sc:.3f}")
+                    if r_sc > best_right_score:
+                        best_right_score = r_sc
+                        best_right = r_tile
+
+                if len(cand_rights) > 1:
+                    thumb = 256
+                    strip = Image.new("RGBA", (thumb * len(cand_rights), thumb), (255, 255, 255, 255))
+                    for i, im in enumerate(cand_rights):
+                        strip.paste(im.resize((thumb, thumb), Image.Resampling.NEAREST), (i * thumb, 0))
+                    strip.save(views_dir / "candidates_right.png", format="PNG")
+
+                assert best_right is not None
+                # Match raw canvas scale of 640x640 Side tile to Front Hero's raw canvas height so all 4 directions
+                # share the EXACT same virtual pixel height in sanitize_frames!
+                fbox = _bbox(front_nobg)
+                rbox = _bbox(remove_background_semantic(np.asarray(best_right, dtype=np.uint8)))
+                if fbox is not None and rbox is not None:
+                    fh_raw = max(1, fbox[1] - fbox[0])
+                    rh_raw = max(1, rbox[1] - rbox[0])
+                    # Preserve 3D height ratio (front_tile vs right_tile) while scaling tile_sz -> front_raw canvas
+                    ftbox = _bbox(front_tile_nobg)
+                    ft_h = max(1, (ftbox[1] - ftbox[0])) if ftbox is not None else rh_raw
+                    scale_to_front = fh_raw / ft_h
+                    new_w = max(64, int(round(best_right.width * scale_to_front)))
+                    new_h = max(64, int(round(best_right.height * scale_to_front)))
+                    scaled = best_right.resize((new_w, new_h), Image.Resampling.NEAREST)
+                    canvas_r = Image.new("RGBA", front_raw.size, (255, 255, 255, 255))
+                    ox = (front_raw.width - new_w) // 2
+                    oy = (front_raw.height - new_h) // 2
+                    canvas_r.paste(scaled, (ox, oy))
+                    right_raw = canvas_r
+                else:
+                    right_raw = best_right.resize(front_raw.size, Image.Resampling.NEAREST)
+                right_raw.save(views_dir / "right_raw.png", format="PNG")
+            else:
+                side_guide_path = generate_matched_side_silhouette(
+                    front_nobg, views_dir / "guide_right.png"
+                )
+                right_pose_up = client.upload_image(side_guide_path)
+                right_raw = _pick_best_view("right", right_pose_up, cn_str=0.45, base_seed=recipe.seed + 100)
+                right_raw.save(views_dir / "right_raw.png", format="PNG")
+
+            clean_views, pal_hex = sanitize_frames(
+                [np.asarray(front_raw), np.asarray(back_raw), np.asarray(right_raw)], san_cfg
+            )
+            pal_rgb = _hex_to_rgb_array(pal_hex)
+            all_frames, tags = animate_walk_4dir(
+                clean_views[0],
+                clean_views[1],
+                clean_views[2],
+                palette_rgb=pal_rgb,
+                n_frames=recipe.frames_per_anim,
+                duration_ms=recipe.duration_ms,
+            )
+            spec = SpriteSpec(
+                name=recipe.name,
+                frame_count=len(all_frames),
+                grid_cols=recipe.frames_per_anim,
+                grid_rows=4,
+                animations=tags,
+                sanitizer=san_cfg,
+            )
+            return export_to_aseprite(
+                all_frames,
+                pal_hex,
+                spec,
+                self.config,
+                out_dir=target_dir,
+                preview_scale=6,
+                preview_cols=recipe.frames_per_anim,
+            )
+
+        # ARCHETYPE or STATIC
+        arch_name = "static_prop" if recipe.mode == RecipeMode.STATIC else recipe.archetype
+        arch = get_archetype(arch_name)
+        control_path = TEMPLATES_DIR / arch.template_filename if arch.template_filename else None
+        uploaded = client.upload_image(control_path) if control_path else None
+
+        gen_params = GenerationParams(
+            prompt=recipe.prompt,
+            archetype=arch.name,
+            style=style.name,
+            steps=recipe.steps,
+            seed=recipe.seed,
+            controlnet_strength=arch.default_cn_strength if control_path else 0.0,
+        )
+        wf = build_sdxl_pixel_sheet_workflow(
+            gen_params,
+            control_image_name=uploaded,
+            filename_prefix=f"pixelgen_{recipe.name}",
+            style_preset=style,
+        )
+        raw_sheet = client.run_workflow(wf)[0].convert("RGBA")
+        raw_sheet.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
+
+        san_cfg.pivot = arch.default_pivot
+        spec = SpriteSpec(
+            name=recipe.name,
+            frame_count=arch.frame_count,
+            grid_cols=arch.grid_cols,
+            grid_rows=arch.grid_rows,
+            animations=[
+                AnimationTag(
+                    name=arch.default_tag,
+                    from_frame=0,
+                    to_frame=arch.frame_count - 1,
+                    duration_ms=recipe.duration_ms,
+                )
+            ],
+            sanitizer=san_cfg,
+        )
+        frames, pal_hex = sanitize_spritesheet(raw_sheet, spec)
+        return export_to_aseprite(frames, pal_hex, spec, self.config, out_dir=target_dir)

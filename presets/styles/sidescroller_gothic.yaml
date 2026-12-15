@@ -1,0 +1,31 @@
+name: sidescroller_gothic
+description: Gothic dark-fantasy side-view platformer sprite (Castlevania / Blasphemous) with expandable palette
+checkpoint: sd_xl_base_1.0.safetensors
+loras:
+  - name: pixel-art-xl.safetensors
+    strength_model: 1.0
+    strength_clip: 1.0
+controlnet: controlnet-scribble-sdxl-1.0.safetensors
+ipadapter: ip-adapter-plus_sdxl_vit-h.safetensors
+clip_vision: CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors
+width: 1024
+height: 1024
+steps: 26
+cfg: 7.0
+sampler: euler
+scheduler: normal
+prompt_prefix: "pixel, pixel art, side-scrolling 2D platformer game character sprite of "
+prompt_suffix: >-
+  facing right in clean side profile, dark gothic fantasy aesthetic, dramatic silhouette,
+  crisp 16-bit pixel shading, centered with generous margin, floating in pure white void,
+  solid flat plain white background
+negative_prompt: >-
+  blurry, photorealistic, 3d render, front view, top-down view, isometric, sprite sheet,
+  multiple characters, floor shadow, cast shadow, pedestal, border, frame, text, watermark
+default_palette:
+  mode: expandable
+  base: vampire_32
+  max_colors: 36
+  expand_threshold: 0.08
+  dither: false
+default_outline: none

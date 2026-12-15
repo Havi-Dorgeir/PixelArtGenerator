@@ -1,0 +1,29 @@
+name: downwell_3color
+description: Stark high-contrast 3-color stylized pixel art (black + white + crimson, Downwell / 1-bit ink)
+checkpoint: sd_xl_base_1.0.safetensors
+loras:
+  - name: pixel-art-xl.safetensors
+    strength_model: 1.0
+    strength_clip: 1.0
+controlnet: controlnet-scribble-sdxl-1.0.safetensors
+ipadapter: ip-adapter-plus_sdxl_vit-h.safetensors
+clip_vision: CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors
+width: 1024
+height: 1024
+steps: 24
+cfg: 7.5
+sampler: euler
+scheduler: normal
+prompt_prefix: "pixel, pixel art, minimalist 3-color high-contrast graphic sprite of "
+prompt_suffix: >-
+  strictly pure black, pure white and vivid red color palette only, stark graphic ink contrast,
+  no gradients, bold readable silhouette, indie retro game sprite, centered with generous margin,
+  floating in pure solid flat white background
+negative_prompt: >-
+  blurry, photorealistic, 3d render, colorful, rainbow, gradients, soft shading, brown, green, blue, yellow,
+  sprite sheet, multiple characters, floor shadow, cast shadow, pedestal, border, frame, text, watermark
+default_palette:
+  mode: strict
+  base: downwell_3
+  dither: false
+default_outline: black

@@ -1,0 +1,30 @@
+name: snes_topdown
+description: Classic 16-bit SNES / Vampire Survivors top-down 3/4 chibi RPG pixel art
+checkpoint: sd_xl_base_1.0.safetensors
+loras:
+  - name: pixel-art-xl.safetensors
+    strength_model: 1.0
+    strength_clip: 1.0
+controlnet: controlnet-scribble-sdxl-1.0.safetensors
+ipadapter: ip-adapter-plus_sdxl_vit-h.safetensors
+clip_vision: CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors
+width: 1024
+height: 1024
+steps: 26
+cfg: 7.0
+sampler: euler
+scheduler: normal
+prompt_prefix: "pixel, pixel art, "
+prompt_suffix: >-
+  top-down 3/4 indie RPG game perspective, compact 16-bit chibi RPG proportions,
+  large expressive clean face, sturdy boots, crisp shading, centered with generous margin,
+  floating in pure white void, solid flat plain white background, retro 16-bit SNES pixel art
+negative_prompt: >-
+  blurry, photorealistic, 3d render, sprite sheet, multiple characters, turnaround,
+  cropped, cut off, floor shadow, cast shadow, ground shadow, pedestal, base,
+  gray rectangle under feet, bricks, brick wall, stone wall, border, frame,
+  text, watermark, messy background, tall realistic proportions
+default_palette:
+  mode: auto
+  max_colors: 24
+default_outline: none

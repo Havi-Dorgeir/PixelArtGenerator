@@ -1,0 +1,353 @@
+"""Clean Data-Driven CLI for pixelgen (delegates execution to PipelineRunner)."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from PIL import Image
+
+from pixelgen.aseprite import export_to_aseprite
+from pixelgen.batch import run_batch
+from pixelgen.comfy import ARCHETYPES, build_sdxl_hero_workflow, ensure_comfy_running
+from pixelgen.config import PipelineConfig
+from pixelgen.models import (
+    AnimationTag,
+    BgRemoveMode,
+    OutlineMode,
+    PaletteMode,
+    PaletteSpec,
+    PivotMode,
+    SanitizerConfig,
+    SpriteSpec,
+)
+from pixelgen.presets import list_style_presets, load_style_preset
+from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
+from pixelgen.sanitizer import sanitize_spritesheet
+
+
+def _parse_palette_args(args: argparse.Namespace) -> PaletteSpec | None:
+    if getattr(args, "palette_mode", None) is None and getattr(args, "palette", None) is None:
+        return None
+    pal_arg = getattr(args, "palette", None)
+    mode_arg = getattr(args, "palette_mode", None)
+    max_colors = getattr(args, "max_colors", 24)
+    dither = getattr(args, "dither", False)
+    expand_thr = getattr(args, "expand_threshold", 0.075)
+
+    if mode_arg:
+        mode = PaletteMode(mode_arg)
+    elif pal_arg and pal_arg.lower() == "auto":
+        mode = PaletteMode.AUTO
+    elif pal_arg:
+        mode = PaletteMode.STRICT
+    else:
+        mode = PaletteMode.AUTO
+
+    inline_colors: list[str] | None = None
+    base_name: str | None = None
+    if pal_arg and pal_arg.lower() != "auto":
+        if "," in pal_arg:
+            inline_colors = [c.strip() for c in pal_arg.split(",") if c.strip()]
+        else:
+            base_name = pal_arg
+
+    return PaletteSpec(
+        mode=mode,
+        base=base_name,
+        colors=inline_colors,
+        max_colors=max_colors,
+        expand_threshold=expand_thr,
+        dither=dither,
+    )
+
+
+def _add_palette_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--palette",
+        default=None,
+        help="Palette name (e.g. downwell_3, vampire_32), .hex path, comma-separated hex list, or 'auto'",
+    )
+    parser.add_argument(
+        "--palette-mode",
+        choices=[m.value for m in PaletteMode],
+        default=None,
+        help="Palette policy: strict (exact colors only), expandable (base + missing hues), auto",
+    )
+    parser.add_argument("--max-colors", type=int, default=24, help="Color cap for auto/expandable")
+    parser.add_argument("--expand-threshold", type=float, default=0.075, help="Oklab threshold for expandable mode")
+    parser.add_argument("--dither", action="store_true", help="Enable 2x2 Bayer dithering (great for 2-4 colors)")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="pixelgen",
+        description="Data-driven game-ready pixel art pipeline (ComfyUI -> PixelSanitizer -> Aseprite)",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("list-styles", help="List available YAML style presets in presets/styles/")
+    sub.add_parser("list-archetypes", help="List available 2x2/1x1 archetypes")
+
+    # --- batch ---
+    bat = sub.add_parser("batch", help="Generate a full bestiary/prop pack from a YAML manifest")
+    bat.add_argument("manifest", type=Path)
+    bat.add_argument("--overwrite", action="store_true")
+    bat.add_argument("--stop-comfy", action="store_true")
+
+    # --- hero (1x1 Hero + composable procedural animations OR --variants N picker) ---
+    hero = sub.add_parser("hero", help="Generate a 1x1 Hero sprite (+ optional variants or procedural animations)")
+    hero.add_argument("prompt")
+    hero.add_argument("--name", required=True)
+    hero.add_argument("--style", default="snes_topdown", help="Style preset name or YAML path")
+    hero.add_argument("--size", type=int, default=64)
+    hero.add_argument("--animations", default="idle,walk,hit,death", help="Comma-separated: idle,walk,hit,death")
+    hero.add_argument("--side-view", action="store_true", help="Use side-profile pendulum walk")
+    hero.add_argument("--variants", type=int, default=1, help="Generate N seed variants contact sheet")
+    hero.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
+    hero.add_argument("--seed", type=int, default=42)
+    hero.add_argument("--steps", type=int, default=None)
+    hero.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(hero)
+
+    # --- walk-rig (0 GPU procedural animation suite from an existing PNG) ---
+    rig = sub.add_parser("walk-rig", help="Build procedural animations (idle/walk/hit/death) from an existing PNG")
+    rig.add_argument("input", type=Path)
+    rig.add_argument("--name", required=True)
+    rig.add_argument("--style", default="snes_topdown")
+    rig.add_argument("--size", type=int, default=64)
+    rig.add_argument("--animations", default="walk", help="Comma-separated: idle,walk,hit,death")
+    rig.add_argument("--side-view", action="store_true")
+    rig.add_argument("--bg-mode", choices=[m.value for m in BgRemoveMode], default=BgRemoveMode.REMBG.value)
+    rig.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
+    rig.add_argument("--duration", type=int, default=150)
+    rig.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(rig)
+
+    # --- walk-4dir ---
+    w4 = sub.add_parser("walk-4dir", help="Generate 4-directional walk (down/up/right/left) in one 16-frame .aseprite")
+    w4.add_argument("front", type=Path, help="Approved Front (down) raw PNG")
+    w4.add_argument("prompt")
+    w4.add_argument("--name", required=True)
+    w4.add_argument("--style", default="snes_topdown")
+    w4.add_argument("--size", type=int, default=64)
+    w4.add_argument("--frames", type=int, default=4)
+    w4.add_argument("--candidates", type=int, default=3, help="Candidates per view to auto-score & pick best (default: 3)")
+    w4.add_argument("--use-3d", action="store_true", help="Use Hunyuan3D-2.0 Image-to-3D mesh for true 3D-rotated contours")
+    w4.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
+    w4.add_argument("--seed", type=int, default=304)
+    w4.add_argument("--steps", type=int, default=None)
+    w4.add_argument("--duration", type=int, default=150)
+    w4.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(w4)
+
+    # --- generate (fast 2x2 archetype or 1x1 static_prop) ---
+    gen = sub.add_parser("generate", help="Generate a 2x2 mob or 1x1 static prop")
+    gen.add_argument("prompt")
+    gen.add_argument("--name", required=True)
+    gen.add_argument("--style", default="snes_topdown")
+    gen.add_argument("--archetype", choices=sorted(ARCHETYPES.keys()), default="static_prop")
+    gen.add_argument("--size", type=int, default=32)
+    gen.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
+    gen.add_argument("--bg-mode", choices=[m.value for m in BgRemoveMode], default=BgRemoveMode.REMBG.value)
+    gen.add_argument("--seed", type=int, default=42)
+    gen.add_argument("--steps", type=int, default=None)
+    gen.add_argument("--duration", type=int, default=140)
+    gen.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(gen)
+
+    # --- sanitize (offline deterministic re-sanitization) ---
+    san = sub.add_parser("sanitize", help="Re-sanitize an existing raw PNG sheet offline")
+    san.add_argument("input", type=Path)
+    san.add_argument("--name", required=True)
+    san.add_argument("--size", type=int, default=32)
+    san.add_argument("--cols", type=int, default=4)
+    san.add_argument("--rows", type=int, default=1)
+    san.add_argument("--frames", type=int, default=4)
+    san.add_argument("--outline", choices=[m.value for m in OutlineMode], default=OutlineMode.BLACK.value)
+    san.add_argument("--bg-mode", choices=[m.value for m in BgRemoveMode], default=BgRemoveMode.FLOOD.value)
+    san.add_argument("--bg-tolerance", type=float, default=0.045)
+    san.add_argument("--pivot", choices=[m.value for m in PivotMode], default=PivotMode.BOTTOM_CENTER.value)
+    san.add_argument("--tag", default="walk")
+    san.add_argument("--duration", type=int, default=140)
+    san.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(san)
+
+    args = parser.parse_args(argv)
+    cfg = PipelineConfig()
+    runner = PipelineRunner(cfg)
+
+    if args.command == "list-styles":
+        presets = list_style_presets()
+        print(f"{'STYLE':<22} {'PALETTE MODE':<14} {'BASE':<14} DESCRIPTION")
+        print("-" * 92)
+        for p in presets.values():
+            base = p.default_palette.base or f"auto({p.default_palette.max_colors})"
+            print(f"{p.name:<22} {p.default_palette.mode.value:<14} {base:<14} {p.description}")
+        return 0
+
+    if args.command == "list-archetypes":
+        print(f"{'ARCHETYPE':<16} {'GRID':<5} {'SIZE':<6} {'PIVOT':<14} DESCRIPTION")
+        print("-" * 92)
+        for arch in ARCHETYPES.values():
+            print(
+                f"{arch.name:<16} {arch.grid_cols}x{arch.grid_rows:<3} {arch.default_size:<6} "
+                f"{arch.default_pivot.value:<14} {arch.description}"
+            )
+        return 0
+
+    if args.command == "batch":
+        results = run_batch(
+            args.manifest,
+            config=cfg,
+            skip_existing=not args.overwrite,
+            auto_start_comfy=True,
+            keep_comfy_alive=not args.stop_comfy,
+        )
+        print(f"Batch complete: {len(results)} new asset(s) exported.")
+        return 0
+
+    if args.command == "hero":
+        if args.variants > 1:
+            style = load_style_preset(args.style)
+            pal = _parse_palette_args(args) or style.default_palette
+            outline = OutlineMode(args.outline) if args.outline else style.default_outline
+            target_dir = (args.out_dir or (cfg.output_dir / args.name)).resolve()
+            target_dir.mkdir(parents=True, exist_ok=True)
+            variant_frames: list[Image.Image] = []
+            with ensure_comfy_running(cfg) as client:
+                for v in range(args.variants):
+                    v_seed = args.seed + v
+                    v_name = f"{args.name}_v{v}"
+                    print(f"Rendering hero variant {v + 1}/{args.variants} (seed={v_seed})...")
+                    wf = build_sdxl_hero_workflow(
+                        args.prompt, style_preset=style, seed=v_seed, steps=args.steps,
+                        filename_prefix=f"pixelgen_hero_{v_name}",
+                    )
+                    raw_hero = client.run_workflow(wf)[0]
+                    raw_hero.save(target_dir / f"{v_name}_raw.png", format="PNG")
+                    spec = SpriteSpec(
+                        name=v_name, frame_count=1, grid_cols=1, grid_rows=1,
+                        animations=[AnimationTag(name="idle", from_frame=0, to_frame=0)],
+                        sanitizer=SanitizerConfig(
+                            target_width=args.size, target_height=args.size,
+                            palette=pal, bg_mode=BgRemoveMode.REMBG, outline=outline,
+                        ),
+                    )
+                    frames, _ = sanitize_spritesheet(raw_hero, spec)
+                    variant_frames.append(frames[0])
+            w, h = variant_frames[0].size
+            strip = Image.new("RGBA", (w * len(variant_frames), h), (0, 0, 0, 0))
+            for i, im in enumerate(variant_frames):
+                strip.paste(im, (i * w, 0))
+            contact = target_dir / f"{args.name}_variants_8x.png"
+            strip.resize((strip.width * 8, strip.height * 8), Image.Resampling.NEAREST).save(contact)
+            print(f"Variants contact sheet (8x): {contact}")
+            return 0
+
+        recipe = AssetRecipe(
+            name=args.name,
+            prompt=args.prompt,
+            mode=RecipeMode.HERO,
+            style=args.style,
+            size=args.size,
+            animations=[a.strip() for a in args.animations.split(",") if a.strip()],
+            side_view=args.side_view,
+            palette=_parse_palette_args(args),
+            outline=OutlineMode(args.outline) if args.outline else None,
+            seed=args.seed,
+            steps=args.steps,
+        )
+        _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
+    if args.command == "walk-rig":
+        recipe = AssetRecipe(
+            name=args.name,
+            mode=RecipeMode.LOCAL_RIG,
+            style=args.style,
+            input_path=args.input,
+            size=args.size,
+            animations=[a.strip() for a in args.animations.split(",") if a.strip()],
+            side_view=args.side_view,
+            bg_mode=BgRemoveMode(args.bg_mode),
+            palette=_parse_palette_args(args),
+            outline=OutlineMode(args.outline) if args.outline else None,
+            duration_ms=args.duration,
+        )
+        _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
+    if args.command == "walk-4dir":
+        recipe = AssetRecipe(
+            name=args.name,
+            prompt=args.prompt,
+            mode=RecipeMode.HERO_4DIR,
+            style=args.style,
+            input_path=args.front,
+            size=args.size,
+            frames_per_anim=args.frames,
+            view_candidates=args.candidates,
+            use_3d=args.use_3d,
+            palette=_parse_palette_args(args),
+            outline=OutlineMode(args.outline) if args.outline else None,
+            seed=args.seed,
+            steps=args.steps,
+            duration_ms=args.duration,
+        )
+        _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
+    if args.command == "generate":
+        mode = RecipeMode.STATIC if args.archetype == "static_prop" else RecipeMode.ARCHETYPE
+        recipe = AssetRecipe(
+            name=args.name,
+            prompt=args.prompt,
+            mode=mode,
+            style=args.style,
+            archetype=args.archetype,
+            size=args.size,
+            palette=_parse_palette_args(args),
+            outline=OutlineMode(args.outline) if args.outline else None,
+            bg_mode=BgRemoveMode(args.bg_mode),
+            seed=args.seed,
+            steps=args.steps,
+            duration_ms=args.duration,
+        )
+        _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
+    if args.command == "sanitize":
+        pal = _parse_palette_args(args) or PaletteSpec(mode=PaletteMode.STRICT, base="vampire_32")
+        spec = SpriteSpec(
+            name=args.name,
+            frame_count=args.frames,
+            grid_cols=args.cols,
+            grid_rows=args.rows,
+            animations=[AnimationTag(name=args.tag, from_frame=0, to_frame=args.frames - 1, duration_ms=args.duration)],
+            sanitizer=SanitizerConfig(
+                target_width=args.size,
+                target_height=args.size,
+                palette=pal,
+                bg_mode=BgRemoveMode(args.bg_mode),
+                bg_tolerance=args.bg_tolerance,
+                outline=OutlineMode(args.outline),
+                pivot=PivotMode(args.pivot),
+            ),
+        )
+        frames, palette_hex = sanitize_spritesheet(Image.open(args.input), spec)
+        _print_result(export_to_aseprite(frames, palette_hex, spec, cfg, out_dir=args.out_dir))
+        return 0
+
+    return 1
+
+
+def _print_result(result) -> None:
+    print(f"Exported Aseprite: {result.aseprite_path}")
+    print(f"Exported Sheet:    {result.sheet_png_path}")
+    print(f"Exported Atlas:    {result.atlas_json_path}")
+    if result.preview_png_path:
+        print(f"Preview:           {result.preview_png_path}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

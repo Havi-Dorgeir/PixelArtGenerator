@@ -1,0 +1,491 @@
+﻿"""Data-driven ComfyUI API workflow graph builders driven by YAML StylePreset definitions."""
+
+from __future__ import annotations
+
+import random
+from pydantic import BaseModel, Field
+
+from pixelgen.comfy.templates import get_archetype
+from pixelgen.presets import StylePreset, load_style_preset
+
+
+class GenerationParams(BaseModel):
+    prompt: str = Field(min_length=1, description="Core creature/character/prop description")
+    archetype: str = Field(default="humanoid_walk", description="Sprite archetype preset name")
+    style: str = Field(default="snes_topdown", description="StylePreset name or YAML path")
+    controlnet_strength: float = Field(default=0.65, ge=0.0, le=2.0)
+    controlnet_end_percent: float = Field(default=0.75, gt=0.0, le=1.0)
+    steps: int | None = Field(default=None, ge=4, le=60)
+    cfg: float | None = Field(default=None, ge=1.0, le=15.0)
+    seed: int | None = Field(default=None)
+
+
+def _attach_checkpoint_and_loras(
+    workflow: dict[str, dict], style: StylePreset
+) -> tuple[list, list, list]:
+    """Build CheckpointLoaderSimple + arbitrary N-LoRA chain from StylePreset.
+
+    Returns (model_ref, clip_ref, vae_ref).
+    """
+    workflow["1"] = {
+        "class_type": "CheckpointLoaderSimple",
+        "inputs": {"ckpt_name": style.checkpoint},
+    }
+    model_ref: list = ["1", 0]
+    clip_ref: list = ["1", 1]
+    vae_ref: list = ["1", 2]
+
+    for idx, lora in enumerate(style.loras):
+        node_id = f"lora_{idx}"
+        workflow[node_id] = {
+            "class_type": "LoraLoader",
+            "inputs": {
+                "model": model_ref,
+                "clip": clip_ref,
+                "lora_name": lora.name,
+                "strength_model": lora.strength_model,
+                "strength_clip": lora.strength_clip,
+            },
+        }
+        model_ref = [node_id, 0]
+        clip_ref = [node_id, 1]
+
+    return model_ref, clip_ref, vae_ref
+
+
+def build_sdxl_pixel_sheet_workflow(
+    params: GenerationParams,
+    control_image_name: str | None = None,
+    filename_prefix: str = "pixelgen_raw",
+    style_preset: StylePreset | None = None,
+) -> dict:
+    """Build a ComfyUI API prompt dict for 2x2 sheets or 1x1 props using a StylePreset."""
+    style = style_preset or load_style_preset(params.style)
+    arch = get_archetype(params.archetype)
+    seed = params.seed if params.seed is not None else random.randint(1, 2**31 - 1)
+
+    framed_prompt = arch.prompt_framing.format(prompt=params.prompt)
+    full_positive = f"{style.prompt_prefix}{framed_prompt}, {style.prompt_suffix}"
+    full_negative = f"{style.negative_prompt}, {arch.extra_negative}"
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": full_positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": full_negative, "clip": clip_ref}}
+    workflow["5"] = {
+        "class_type": "EmptyLatentImage",
+        "inputs": {"width": style.width, "height": style.height, "batch_size": 1},
+    }
+
+    pos_ref: list = ["3", 0]
+    neg_ref: list = ["4", 0]
+
+    if control_image_name and style.controlnet and params.controlnet_strength > 0.0:
+        workflow["6"] = {"class_type": "LoadImage", "inputs": {"image": control_image_name}}
+        workflow["7"] = {
+            "class_type": "ControlNetLoader",
+            "inputs": {"control_net_name": style.controlnet},
+        }
+        workflow["8"] = {
+            "class_type": "ControlNetApplyAdvanced",
+            "inputs": {
+                "positive": pos_ref,
+                "negative": neg_ref,
+                "control_net": ["7", 0],
+                "image": ["6", 0],
+                "strength": params.controlnet_strength,
+                "start_percent": 0.0,
+                "end_percent": params.controlnet_end_percent,
+            },
+        }
+        pos_ref = ["8", 0]
+        neg_ref = ["8", 1]
+
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": pos_ref,
+            "negative": neg_ref,
+            "latent_image": ["5", 0],
+            "seed": seed,
+            "steps": params.steps or style.steps,
+            "cfg": params.cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": 1.0,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow
+
+
+def build_sdxl_hero_workflow(
+    prompt: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    seed: int | None = None,
+    steps: int | None = None,
+    cfg: float | None = None,
+    filename_prefix: str = "pixelgen_hero",
+) -> dict:
+    """Generate a single full-resolution Hero sprite driven entirely by `StylePreset`."""
+    style = style_preset or load_style_preset(style_name)
+    actual_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+
+    positive = f"{style.prompt_prefix}single full body game character sprite of {prompt}, {style.prompt_suffix}"
+    negative = style.negative_prompt
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["5"] = {
+        "class_type": "EmptyLatentImage",
+        "inputs": {"width": style.width, "height": style.height, "batch_size": 1},
+    }
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": ["3", 0],
+            "negative": ["4", 0],
+            "latent_image": ["5", 0],
+            "seed": actual_seed,
+            "steps": steps or style.steps,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": 1.0,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow
+
+
+def build_sdxl_ipadapter_view_workflow(
+    prompt: str,
+    ref_image_name: str,
+    view: str,
+    pose_image_name: str | None = None,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    seed: int = 42,
+    steps: int | None = None,
+    cfg: float | None = None,
+    ip_weight: float | None = None,
+    cn_strength: float = 0.42,
+    filename_prefix: str = "pixelgen_view",
+) -> dict:
+    """Generate a consistent Back ('up') or Side-Right ('right') view via IP-Adapter Style Transfer."""
+    style = style_preset or load_style_preset(style_name)
+
+    if view == "up":
+        view_pos = (
+            "BACK VIEW, REAR VIEW, SEEN FROM BEHIND, facing completely away from camera, "
+            "back of head, back of identical helmet and headgear, full back of cloak and cape, "
+            "back of armor, heels of boots"
+        )
+        view_neg = "front view, face, eyes, mouth, nose, beard, mustache, chest, looking at camera, portrait"
+        weight = ip_weight if ip_weight is not None else 0.62
+        ip_start = 0.16  # Let prompt establish rear-view pose before IP-Adapter injects colors/materials
+        cn_end = 0.65  # Exact mirrored front outer contour locks horns/helmet/pauldrons!
+        positive = f"{style.prompt_prefix}{view_pos}, single full body sprite of {prompt}, {style.prompt_suffix}"
+    elif view == "right":
+        view_pos = (
+            "SIDE VIEW PROFILE FACING RIGHT, walking to the right, facing strictly right, "
+            "wearing the EXACT SAME helmet and headgear from reference, identical armor and cape, "
+            "clear side profile silhouette"
+        )
+        view_neg = "front view, back view, rear view, facing camera, looking at camera, facing left"
+        weight = ip_weight if ip_weight is not None else 0.75
+        ip_start = 0.10
+        cn_end = 0.55
+        positive = f"{style.prompt_prefix}single full body sprite of {prompt}, {view_pos}, {style.prompt_suffix}"
+    else:
+        raise ValueError(f"Unsupported view '{view}'. Expected 'up' or 'right'.")
+
+    negative = f"{view_neg}, {style.negative_prompt}"
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    workflow["12"] = {
+        "class_type": "IPAdapterModelLoader",
+        "inputs": {"ipadapter_file": style.ipadapter},
+    }
+    workflow["13"] = {
+        "class_type": "CLIPVisionLoader",
+        "inputs": {"clip_name": style.clip_vision},
+    }
+    workflow["14"] = {"class_type": "LoadImage", "inputs": {"image": ref_image_name}}
+    workflow["15"] = {
+        "class_type": "IPAdapterAdvanced",
+        "inputs": {
+            "model": model_ref,
+            "ipadapter": ["12", 0],
+            "clip_vision": ["13", 0],
+            "image": ["14", 0],
+            "weight": weight,
+            # K+V scaling with 'ease out' preserves BOTH material colors AND headgear structure!
+            "weight_type": "style transfer",
+            "combine_embeds": "concat",
+            "start_at": ip_start,
+            "end_at": 1.0,
+            "embeds_scaling": "K+V",
+        },
+    }
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["5"] = {
+        "class_type": "EmptyLatentImage",
+        "inputs": {"width": style.width, "height": style.height, "batch_size": 1},
+    }
+
+    pos_ref: list = ["3", 0]
+    neg_ref: list = ["4", 0]
+    if pose_image_name and style.controlnet and cn_strength > 0.0:
+        workflow["6"] = {"class_type": "LoadImage", "inputs": {"image": pose_image_name}}
+        workflow["7"] = {
+            "class_type": "ControlNetLoader",
+            "inputs": {"control_net_name": style.controlnet},
+        }
+        workflow["8"] = {
+            "class_type": "ControlNetApplyAdvanced",
+            "inputs": {
+                "positive": pos_ref,
+                "negative": neg_ref,
+                "control_net": ["7", 0],
+                "image": ["6", 0],
+                "strength": cn_strength,
+                "start_percent": 0.0,
+                "end_percent": cn_end,
+            },
+        }
+        pos_ref = ["8", 0]
+        neg_ref = ["8", 1]
+
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": ["15", 0],
+            "positive": pos_ref,
+            "negative": neg_ref,
+            "latent_image": ["5", 0],
+            "seed": seed,
+            "steps": steps or style.steps,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": 1.0,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow
+
+
+def build_hunyuan3d_mesh_workflow(
+    ref_image_name: str,
+    checkpoint: str = "hunyuan3d-dit-v2_fp16.safetensors",
+    seed: int = 42,
+    steps: int = 20,
+    cfg: float = 6.0,
+    octree_resolution: int = 256,
+    filename_prefix: str = "pixelgen_3d/mesh",
+) -> dict:
+    """Build native ComfyUI Hunyuan3D 2.0 Image-to-3D GLB mesh workflow."""
+    return {
+        "54": {
+            "class_type": "ImageOnlyCheckpointLoader",
+            "inputs": {"ckpt_name": checkpoint},
+        },
+        "56": {"class_type": "LoadImage", "inputs": {"image": ref_image_name}},
+        "51": {
+            "class_type": "CLIPVisionEncode",
+            "inputs": {"clip_vision": ["54", 1], "image": ["56", 0], "crop": "center"},
+        },
+        "80": {
+            "class_type": "Hunyuan3Dv2Conditioning",
+            "inputs": {"clip_vision_output": ["51", 0]},
+        },
+        "66": {
+            "class_type": "EmptyLatentHunyuan3Dv2",
+            "inputs": {"resolution": 3072, "batch_size": 1},
+        },
+        "70": {
+            "class_type": "ModelSamplingAuraFlow",
+            "inputs": {"model": ["54", 0], "shift": 1.0},
+        },
+        "3": {
+            "class_type": "KSampler",
+            "inputs": {
+                "model": ["70", 0],
+                "positive": ["80", 0],
+                "negative": ["80", 1],
+                "latent_image": ["66", 0],
+                "seed": seed,
+                "steps": steps,
+                "cfg": cfg,
+                "sampler_name": "euler",
+                "scheduler": "normal",
+                "denoise": 1.0,
+            },
+        },
+        "61": {
+            "class_type": "VAEDecodeHunyuan3D",
+            "inputs": {
+                "samples": ["3", 0],
+                "vae": ["54", 2],
+                "num_chunks": 8000,
+                "octree_resolution": octree_resolution,
+            },
+        },
+        "81": {
+            "class_type": "VoxelToMesh",
+            "inputs": {
+                "voxel": ["61", 0],
+                "algorithm": "surface net",
+                "threshold": 0.6,
+            },
+        },
+        "82": {
+            "class_type": "SaveGLB",
+            "inputs": {"mesh": ["81", 0], "filename_prefix": filename_prefix},
+        },
+    }
+
+
+def build_sdxl_depth_turnaround_workflow(
+    prompt: str,
+    init_sheet_name: str,
+    mask_sheet_name: str,
+    depth_sheet_name: str,
+    ref_image_name: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    depth_controlnet: str = "controlnet-depth-sdxl-1.0.safetensors",
+    seed: int = 42,
+    steps: int | None = None,
+    cfg: float | None = None,
+    ip_weight: float = 0.52,
+    cn_strength: float = 0.72,
+    cn_end: float = 0.82,
+    filename_prefix: str = "pixelgen_turnaround_3d",
+) -> dict:
+    """Build Cross-View Self-Attention Turnaround Inpainting + 3D Depth ControlNet workflow.
+
+    Single latent tensor (1536x512 = Front | Side Right | Back):
+    - Slot 0 (Front) is pinned via SetLatentNoiseMask(mask=0), so SDXL UNet Self-Attention
+      directly attends to the exact un-noised Front Hero pixels when generating Side & Back!
+    - 3D Depth ControlNet locks true 3D foreshortening (rotated horns, helmet dome, pauldrons, cloak).
+    """
+    style = style_preset or load_style_preset(style_name)
+
+    positive = (
+        f"{style.prompt_prefix}"
+        f"two-view game character turnaround sprite sheet on solid pure white background, "
+        f"left is front view, right is strict SIDE PROFILE FACING RIGHT of the EXACT SAME character, "
+        f"identical helmet, identical horns, identical armor, identical colors and pixel art style, "
+        f"{prompt}, {style.prompt_suffix}"
+    )
+    negative = (
+        f"grid lines, borders, text, labels, extra characters, facing camera on right side, "
+        f"front view on right side, deformed limbs, blurry, {style.negative_prompt}"
+    )
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    # IP-Adapter Style Transfer as secondary material/palette anchor alongside direct Self-Attention
+    workflow["12"] = {
+        "class_type": "IPAdapterModelLoader",
+        "inputs": {"ipadapter_file": style.ipadapter},
+    }
+    workflow["13"] = {
+        "class_type": "CLIPVisionLoader",
+        "inputs": {"clip_name": style.clip_vision},
+    }
+    workflow["14"] = {"class_type": "LoadImage", "inputs": {"image": ref_image_name}}
+    workflow["15"] = {
+        "class_type": "IPAdapterAdvanced",
+        "inputs": {
+            "model": model_ref,
+            "ipadapter": ["12", 0],
+            "clip_vision": ["13", 0],
+            "image": ["14", 0],
+            "weight": ip_weight,
+            "weight_type": "style transfer",
+            "combine_embeds": "concat",
+            "start_at": 0.12,
+            "end_at": 1.0,
+            "embeds_scaling": "K+V",
+        },
+    }
+
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+
+    # Load 1536x512 Init Sheet (Front Hero in Slot 0) & Inpaint Mask (0 on Slot 0, 255 on Slots 1 & 2)
+    workflow["20"] = {"class_type": "LoadImage", "inputs": {"image": init_sheet_name}}
+    workflow["21"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["20", 0], "vae": vae_ref}}
+    workflow["22"] = {"class_type": "LoadImage", "inputs": {"image": mask_sheet_name}}
+    workflow["23"] = {"class_type": "ImageToMask", "inputs": {"image": ["22", 0], "channel": "red"}}
+    workflow["24"] = {
+        "class_type": "SetLatentNoiseMask",
+        "inputs": {"samples": ["21", 0], "mask": ["23", 0]},
+    }
+
+    # Apply SDXL Depth ControlNet across the entire 3-view turnaround sheet
+    workflow["6"] = {"class_type": "LoadImage", "inputs": {"image": depth_sheet_name}}
+    workflow["7"] = {
+        "class_type": "ControlNetLoader",
+        "inputs": {"control_net_name": depth_controlnet},
+    }
+    workflow["8"] = {
+        "class_type": "ControlNetApplyAdvanced",
+        "inputs": {
+            "positive": ["3", 0],
+            "negative": ["4", 0],
+            "control_net": ["7", 0],
+            "image": ["6", 0],
+            "strength": cn_strength,
+            "start_percent": 0.0,
+            "end_percent": cn_end,
+        },
+    }
+
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": ["15", 0],
+            "positive": ["8", 0],
+            "negative": ["8", 1],
+            "latent_image": ["24", 0],
+            "seed": seed,
+            "steps": steps or style.steps,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": 1.0,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow

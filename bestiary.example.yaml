@@ -1,0 +1,32 @@
+# Data-driven bestiary & prop pack manifest.
+# Run with: uv run pixelgen batch bestiary.example.yaml
+default_style: snes_topdown
+
+assets:
+  - name: skeleton_knight
+    mode: hero
+    prompt: "armored undead skeleton knight with rusted iron helm and tattered cloak, unarmed"
+    size: 64
+    animations: [idle, walk, hit, death]
+    seed: 201
+    duration_ms: 150
+
+  - name: crimson_bat
+    mode: archetype
+    archetype: bat_flap
+    prompt: "dark purple vampire bat with glowing crimson eyes and sharp leathery wings"
+    size: 32
+    palette:
+      mode: expandable
+      base: vampire_32
+      max_colors: 36
+    outline: black
+    seed: 202
+    duration_ms: 120
+
+  - name: downwell_skull_relic
+    mode: static
+    style: downwell_3color
+    prompt: "gothic skull relic chalice with blood drop"
+    size: 32
+    seed: 203
