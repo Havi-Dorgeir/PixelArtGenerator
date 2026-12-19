@@ -100,8 +100,9 @@ def detect_hand_sockets(
         sh = max(1, y1 - y0 + 1)
         direction = _direction_for_frame(idx, tags)
 
-        # Measure torso horizontal span at waist/hand level (~56% down from crown)
-        hand_y = y0 + int(round(sh * 0.56))
+        # Measure torso horizontal span at lower-waist/hand level (~64% down from crown)
+        # so the weapon head stays clear of chibi faces and helmets!
+        hand_y = y0 + int(round(sh * 0.64))
         band = arr[max(y0, hand_y - 2) : min(y1 + 1, hand_y + 3), :, 3] >= 128
         _, bxs = np.nonzero(band)
         if len(bxs) > 0:
@@ -110,20 +111,20 @@ def detect_hand_sockets(
             bx0, bx1 = x0, x1
 
         if direction == "down":
-            # Front view: character's right hand = viewer's left side
-            hx = max(0, bx0 + 1)
+            # Front view: character's right hand = viewer's left side (just outside torso so face stays clear)
+            hx = max(0, bx0 - 1)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=False))
         elif direction == "up":
             # Back view: character's right hand = viewer's right side (behind cloak/shoulder)
-            hx = min(w - 1, bx1 - 1)
+            hx = min(w - 1, bx1 + 1)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="back", flip_x=True))
         elif direction == "right":
-            # Side Right: held forward in front of torso
-            hx = min(w - 1, bx1 + 1)
+            # Side Right: held clearly forward in front of torso & face
+            hx = min(w - 1, bx1 + 2)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=False))
         else:
             # Side Left: exact mirror of Side Right
-            hx = max(0, bx0 - 1)
+            hx = max(0, bx0 - 2)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=True))
 
     return sockets

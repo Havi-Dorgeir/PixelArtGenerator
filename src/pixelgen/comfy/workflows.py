@@ -139,7 +139,12 @@ def build_sdxl_hero_workflow(
     actual_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
 
     positive = f"{style.prompt_prefix}single full body game character sprite of {prompt}, {style.prompt_suffix}"
-    negative = style.negative_prompt
+    unarmed_neg = (
+        "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
+        if "unarmed" in prompt.lower()
+        else ""
+    )
+    negative = f"{unarmed_neg}{style.negative_prompt}"
 
     workflow: dict[str, dict] = {}
     model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
@@ -215,7 +220,12 @@ def build_sdxl_ipadapter_view_workflow(
     else:
         raise ValueError(f"Unsupported view '{view}'. Expected 'up' or 'right'.")
 
-    negative = f"{view_neg}, {style.negative_prompt}"
+    unarmed_neg = (
+        "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
+        if "unarmed" in prompt.lower()
+        else ""
+    )
+    negative = f"{unarmed_neg}{view_neg}, {style.negative_prompt}"
 
     workflow: dict[str, dict] = {}
     model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
@@ -402,8 +412,13 @@ def build_sdxl_depth_turnaround_workflow(
         f"identical helmet, identical horns, identical armor, identical colors and pixel art style, "
         f"{prompt}, {style.prompt_suffix}"
     )
+    unarmed_neg = (
+        "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
+        if "unarmed" in prompt.lower()
+        else ""
+    )
     negative = (
-        f"grid lines, borders, text, labels, extra characters, facing camera on right side, "
+        f"{unarmed_neg}grid lines, borders, text, labels, extra characters, facing camera on right side, "
         f"front view on right side, deformed limbs, blurry, {style.negative_prompt}"
     )
 
