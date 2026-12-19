@@ -208,8 +208,9 @@ def animate_walk_side(
     # Only duplicate when the profile genuinely overlaps both legs into a single narrow column.
     if leg_w >= max(8, int(round(head_w * 0.60))):
         split_x = (leg_x0 + leg_x1) // 2
-        left_leg_mask = leg_mask & (xx <= split_x)
-        right_leg_mask = leg_mask & (xx > split_x)
+        # 1px seam overlap prevents opening a 1px vertical slit when one leg steps ±1px
+        left_leg_mask = leg_mask & (xx <= split_x + 1)
+        right_leg_mask = leg_mask & (xx >= split_x)
     else:
         left_leg_mask = leg_mask
         right_leg_mask = leg_mask
@@ -233,7 +234,9 @@ def animate_walk_side(
         l_src = far_leg_src if s > 0 else arr
         r_src = arr if s > 0 else far_leg_src
 
-        def _render_sheared_leg(src: np.ndarray, mask: np.ndarray, sign: float, dy_foot: int) -> None:
+        def _render_sheared_leg(
+            src: np.ndarray, mask: np.ndarray, sign: float, dy_foot: int, is_leading: bool
+        ) -> None:
             for y in range(leg_split_y, y1 + 1):
                 if y >= h:
                     break
@@ -241,9 +244,15 @@ def animate_walk_side(
                 if len(row_xs) == 0:
                     continue
                 t = (y - leg_split_y) / leg_span_y  # 0.0 at hip -> 1.0 at sole
-                dx = int(round(sign * s * eff_stride * t))
-                # Only lift the lower half of the leg/boot so the hip never detaches upward
-                dy = dy_foot if t >= 0.45 else bob
+                # Staggered stride thresholds: leading shin steps out from t>=0.55 while receding
+                # leg stays anchored until t>=0.82 (boots only!), preventing a vertical slit up the cloak!
+                if eff_stride == 1:
+                    thresh = 0.55 if is_leading else 0.82
+                    dx = int(round(sign * s)) if t >= thresh else 0
+                else:
+                    dx = int(round(sign * s * eff_stride * t))
+                # Only lift the boot/lower-ankle (t>=0.65) so the upper cloak/thigh never tears upward
+                dy = dy_foot if t >= 0.65 else bob
                 ny = y + dy
                 if not (0 <= ny < h):
                     continue
@@ -254,11 +263,11 @@ def animate_walk_side(
 
         # Painter's order: receding leg first -> leading leg -> upper body on top
         if s > 0:
-            _render_sheared_leg(l_src, left_leg_mask, sign=-1.0, dy_foot=l_dy)
-            _render_sheared_leg(r_src, right_leg_mask, sign=1.0, dy_foot=r_dy)
+            _render_sheared_leg(l_src, left_leg_mask, sign=-1.0, dy_foot=l_dy, is_leading=False)
+            _render_sheared_leg(r_src, right_leg_mask, sign=1.0, dy_foot=r_dy, is_leading=True)
         else:
-            _render_sheared_leg(r_src, right_leg_mask, sign=1.0, dy_foot=r_dy)
-            _render_sheared_leg(l_src, left_leg_mask, sign=-1.0, dy_foot=l_dy)
+            _render_sheared_leg(r_src, right_leg_mask, sign=1.0, dy_foot=r_dy, is_leading=False)
+            _render_sheared_leg(l_src, left_leg_mask, sign=-1.0, dy_foot=l_dy, is_leading=True)
 
         u_rgba, u_m = _shift_region(arr, upper_mask, dy=bob, dx=0)
         canvas[u_m] = u_rgba[u_m]
