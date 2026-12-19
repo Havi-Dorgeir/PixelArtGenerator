@@ -181,7 +181,11 @@ def animate_walk_side(
         leg_mask = raw_lower
     if not np.any(leg_mask):
         return [base_sprite.copy() for _ in range(n_frames)]
-    upper_mask = opaque & ~leg_mask
+
+    # Keep a 2px vertical hip/cloak overlap in upper_mask so legs emerge naturally from
+    # underneath the tunic/cloak instead of tearing open a horizontal gap on stepping frames!
+    hip_overlap = min(2, max(1, (y1 - leg_split_y) // 4))
+    upper_mask = (opaque & ~leg_mask) | (opaque & (yy >= leg_split_y) & (yy < leg_split_y + hip_overlap))
 
     # Extract palette from sprite if not provided, so far-leg darkening stays 100% on-palette
     if palette_rgb is None:
@@ -195,6 +199,10 @@ def animate_walk_side(
     leg_xs = xx[leg_mask]
     leg_x0, leg_x1 = int(leg_xs.min()), int(leg_xs.max())
     leg_w = leg_x1 - leg_x0 + 1
+
+    # Narrow side profiles (<= 11px leg width) tear apart at ±2px stride; clamp to ±1px so
+    # legs stay anchored under the hip while still showing a clear pendulum step.
+    eff_stride = min(stride_px, 1) if leg_w <= 11 else stride_px
 
     # If boots span >= 60% of head width (or >= 8px), split into left/right leg cleanly.
     # Only duplicate when the profile genuinely overlaps both legs into a single narrow column.
@@ -216,7 +224,7 @@ def animate_walk_side(
 
         # Scissors swing: when s > 0, right leg steps forward/up and left leg pushes back;
         # when s < 0, they swap roles, and the receding leg is darkened for depth clarity.
-        r_dx = int(round(s * stride_px))
+        r_dx = int(round(s * eff_stride))
         r_dy = -int(round(max(0.0, s) * step_lift_px))
         l_dx = -r_dx
         l_dy = -int(round(max(0.0, -s) * step_lift_px))
