@@ -356,7 +356,7 @@ class PipelineRunner:
                 depth_path, init_path, mask_path = render_mesh_depth_pair(
                     glb_path,
                     front_nobg,
-                    azimuth_deg=90.0,
+                    azimuth_deg=78.0,  # Slight 3/4 side profile lets curved horns break silhouette cleanly!
                     depth_save_path=views_dir / "pair_depth_right.png",
                     init_save_path=views_dir / "pair_init_right.png",
                     mask_save_path=views_dir / "pair_mask_right.png",

@@ -315,8 +315,10 @@ def render_mesh_depth_pair(
     ground_y = int(round(tile_size * 0.90))
     sheet_w = tile_size * 2
 
-    # 1. Init sheet (Slot 0 = exact Front Hero, Slot 1 = white)
-    init_sheet = Image.new("RGB", (sheet_w, tile_size), (255, 255, 255))
+    # 1. Init sheet: Slot 0 = exact Front Hero on white, Slot 1 = warm neutral mid-tone (156, 146, 134)
+    #    Avoids both pure-white latent washout AND cool-gray steel confusion in rembg!
+    init_sheet = Image.new("RGB", (sheet_w, tile_size), (156, 146, 134))
+    init_sheet.paste(Image.new("RGB", (tile_size, tile_size), (255, 255, 255)), (0, 0))
     front_crop = Image.fromarray(front_hero_rgba[fy0:fy1, fx0:fx1], mode="RGBA")
     f_scale = min(target_h / max(1, fh), (tile_size * 0.84) / max(1, fw))
     new_fw = max(16, int(round(fw * f_scale)))

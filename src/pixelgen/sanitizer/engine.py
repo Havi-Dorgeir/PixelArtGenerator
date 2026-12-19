@@ -33,6 +33,53 @@ from pixelgen.sanitizer.color import (
 _REMBG_SESSION = None
 
 
+def _restore_enclosed_non_bg_holes(orig_rgba: np.ndarray, mask: np.ndarray, bg_dist_thresh: float = 28.0) -> np.ndarray:
+    """Restore enclosed interior holes falsely punched by rembg (e.g. steel helmet on gray bg).
+
+    Any transparent pixel NOT reachable from the image borders (4-connected flood-fill) AND
+    whose RGB differs from the image's border background color by >= `bg_dist_thresh` is
+    restored to foreground; genuine enclosed background gaps stay transparent.
+    """
+    h, w = mask.shape
+    exterior = np.zeros((h, w), dtype=bool)
+    q: deque[tuple[int, int]] = deque()
+
+    for x in range(w):
+        if not mask[0, x] and not exterior[0, x]:
+            exterior[0, x] = True
+            q.append((0, x))
+        if not mask[h - 1, x] and not exterior[h - 1, x]:
+            exterior[h - 1, x] = True
+            q.append((h - 1, x))
+    for y in range(h):
+        if not mask[y, 0] and not exterior[y, 0]:
+            exterior[y, 0] = True
+            q.append((y, 0))
+        if not mask[y, w - 1] and not exterior[y, w - 1]:
+            exterior[y, w - 1] = True
+            q.append((y, w - 1))
+
+    while q:
+        cy, cx = q.popleft()
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < h and 0 <= nx < w and not mask[ny, nx] and not exterior[ny, nx]:
+                exterior[ny, nx] = True
+                q.append((ny, nx))
+
+    interior_holes = (~mask) & (~exterior)
+    if not np.any(interior_holes):
+        return mask
+
+    corners = np.stack(
+        [orig_rgba[0, 0, :3], orig_rgba[0, w - 1, :3], orig_rgba[h - 1, 0, :3], orig_rgba[h - 1, w - 1, :3]],
+        axis=0,
+    ).astype(np.float32)
+    bg_rgb = np.median(corners, axis=0)
+    rgb_dist = np.linalg.norm(orig_rgba[..., :3].astype(np.float32) - bg_rgb[None, None, :], axis=-1)
+    restore = interior_holes & (rgb_dist >= bg_dist_thresh)
+    return mask | restore
+
+
 def remove_background_semantic(rgba: np.ndarray, model_name: str = "isnet-general-use") -> np.ndarray:
     """Remove background & floor shadows semantically via rembg (ISNet ONNX), then binarize alpha."""
     global _REMBG_SESSION
@@ -46,9 +93,11 @@ def remove_background_semantic(rgba: np.ndarray, model_name: str = "isnet-genera
     out = np.asarray(pil_out.convert("RGBA"), dtype=np.uint8).copy()
     # Stricter alpha threshold (180) eliminates 1px gray semi-transparent rembg fringe
     mask = out[..., 3] >= 180
-    out[~mask] = 0
-    out[mask, 3] = 255
-    return out
+    mask = _restore_enclosed_non_bg_holes(rgba, mask)
+    result = rgba.copy()
+    result[~mask] = 0
+    result[mask, 3] = 255
+    return result
 
 
 def slice_spritesheet(

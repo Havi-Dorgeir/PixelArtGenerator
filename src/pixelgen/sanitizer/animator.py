@@ -162,10 +162,26 @@ def animate_walk_side(
     opaque = arr[..., 3] >= 128
     yy, xx = np.indices((h, w))
 
-    upper_mask = opaque & (yy < leg_split_y)
-    leg_mask = opaque & (yy >= leg_split_y)
+    # Anchor leg corridor strictly under the head/helmet vertical axis (top 35% of sprite)
+    # so hanging weapons or trailing cloaks at ankle height NEVER get detached and animated as legs!
+    head_y1 = y0 + max(3, int(round(sprite_h * 0.35)))
+    head_mask = opaque & (yy >= y0) & (yy <= head_y1)
+    if np.any(head_mask):
+        hxs = xx[head_mask]
+        hx0, hx1 = int(hxs.min()), int(hxs.max())
+        head_w = max(4, hx1 - hx0 + 1)
+        leg_corridor = (xx >= hx0 - 1) & (xx <= hx1 + 1)
+    else:
+        head_w = max(4, int(_x1 - _x0 + 1))
+        leg_corridor = np.ones((h, w), dtype=bool)
+
+    raw_lower = opaque & (yy >= leg_split_y)
+    leg_mask = raw_lower & leg_corridor
+    if not np.any(leg_mask):
+        leg_mask = raw_lower
     if not np.any(leg_mask):
         return [base_sprite.copy() for _ in range(n_frames)]
+    upper_mask = opaque & ~leg_mask
 
     # Extract palette from sprite if not provided, so far-leg darkening stays 100% on-palette
     if palette_rgb is None:
@@ -174,16 +190,15 @@ def animate_walk_side(
         pal = palette_rgb
     far_leg_src = _darken_within_palette(arr, pal, lightness_delta=0.10)
 
-    # Detect whether the side sprite ALREADY shows two distinct boots side-by-side.
+    # Detect whether the anatomical leg corridor ALREADY shows two distinct boots side-by-side.
     # Duplicating an already-2-boot block produces a 3-4 legged centipede blob!
     leg_xs = xx[leg_mask]
     leg_x0, leg_x1 = int(leg_xs.min()), int(leg_xs.max())
     leg_w = leg_x1 - leg_x0 + 1
-    body_w = max(1, int(_x1 - _x0 + 1))
 
-    # If legs span >= 38% of sprite width (or >= 7px), split into left/right leg cleanly.
+    # If boots span >= 60% of head width (or >= 8px), split into left/right leg cleanly.
     # Only duplicate when the profile genuinely overlaps both legs into a single narrow column.
-    if leg_w >= max(7, int(round(body_w * 0.38))):
+    if leg_w >= max(8, int(round(head_w * 0.60))):
         split_x = (leg_x0 + leg_x1) // 2
         left_leg_mask = leg_mask & (xx <= split_x)
         right_leg_mask = leg_mask & (xx > split_x)

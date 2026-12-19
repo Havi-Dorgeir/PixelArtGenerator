@@ -403,3 +403,46 @@ def test_mesh3d_orthographic_contour_renderer(tmp_path: Path) -> None:
     assert mask_arr[:, :128].max() == 0, "Slot 0 (Front) must be frozen (mask == 0)"
     assert mask_arr[:, 128:].min() == 255, "Slots 1 & 2 (Side & Back) must be denoised (mask == 255)"
     assert depth_arr[:, 128:256].max() > 150, "Middle (Side) 3D depth slot must have bright foreground depth"
+
+
+def test_side_walk_isolates_hanging_weapon_from_legs() -> None:
+    from pixelgen.sanitizer import animate_walk_side
+
+    # Side-profile sprite: head & legs at x=28..35, PLUS a hanging axe/cloak tip far left at x=16..18 down to ankles!
+    sprite = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(sprite)
+    draw.rectangle([28, 8, 35, 22], fill=(180, 180, 190, 255))   # head/helmet
+    draw.rectangle([28, 23, 35, 44], fill=(140, 80, 50, 255))    # torso
+    draw.rectangle([29, 45, 34, 58], fill=(90, 50, 35, 255))     # boots under torso
+    draw.rectangle([16, 36, 18, 56], fill=(160, 160, 170, 255))  # hanging weapon at ankle height
+
+    frames = animate_walk_side(sprite, stride_px=2, step_lift_px=1, body_bob_px=1, n_frames=4)
+    # Weapon tip at x=16..18 must stay attached to upper_mask (dx=0, only bobbing vertically), NEVER swinging horizontally!
+    step_arr = np.asarray(frames[0])
+    assert step_arr[50, 17, 3] == 255, "Hanging weapon at ankle height should stay at x=17 (not swung as a leg)"
+    assert step_arr[50, 14, 3] == 0, "Hanging weapon must not swing left like a detached leg"
+
+
+def test_rembg_restores_enclosed_non_bg_holes_only() -> None:
+    from pixelgen.sanitizer.engine import _restore_enclosed_non_bg_holes
+
+    # 32x32 mid-gray background with a dark-outlined steel helmet containing:
+    # (a) a bright silver cheekplate hole (should be RESTORED)
+    # (b) a true mid-gray background gap enclosed inside an arm loop (should STAY transparent)
+    img = np.full((32, 32, 4), (128, 128, 128, 255), dtype=np.uint8)
+    mask = np.zeros((32, 32), dtype=bool)
+    # Outer ring 1 (helmet) at [4:14, 4:14] with bright silver interior [7:11, 7:11]
+    img[4:14, 4:14, :3] = (30, 30, 35)
+    img[7:11, 7:11, :3] = (215, 215, 225)
+    mask[4:14, 4:14] = True
+    mask[7:11, 7:11] = False  # falsely punched by rembg!
+
+    # Outer ring 2 (arm loop) at [18:28, 18:28] enclosing TRUE background gray [21:25, 21:25]
+    img[18:28, 18:28, :3] = (90, 50, 40)
+    img[21:25, 21:25, :3] = (128, 128, 128)
+    mask[18:28, 18:28] = True
+    mask[21:25, 21:25] = False  # genuine bg gap!
+
+    fixed = _restore_enclosed_non_bg_holes(img, mask)
+    assert fixed[8, 8], "Falsely punched silver helmet interior must be restored"
+    assert not fixed[22, 22], "Genuine enclosed background gap must remain transparent"
