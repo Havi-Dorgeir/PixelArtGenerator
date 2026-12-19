@@ -215,6 +215,7 @@ def animate_walk_side(
         right_leg_mask = leg_mask
 
     frames: list[Image.Image] = []
+    leg_span_y = max(1, y1 - leg_split_y)
     for i in range(n_frames):
         phase = (2.0 * math.pi * i / n_frames) + (math.pi / 2.0)
         s = math.sin(phase)
@@ -222,11 +223,9 @@ def animate_walk_side(
             frames.append(Image.fromarray(arr.copy(), mode="RGBA"))
             continue
 
-        # Scissors swing: when s > 0, right leg steps forward/up and left leg pushes back;
-        # when s < 0, they swap roles, and the receding leg is darkened for depth clarity.
-        r_dx = int(round(s * eff_stride))
+        # Hip-anchored angular shear: dx(y) = 0 at the hip joint (t=0) and grows smoothly
+        # toward the boots (t=1), making horizontal detachment at the waist/cloak hem impossible!
         r_dy = -int(round(max(0.0, s) * step_lift_px))
-        l_dx = -r_dx
         l_dy = -int(round(max(0.0, -s) * step_lift_px))
         bob = int(round(abs(s) * body_bob_px))
 
@@ -234,17 +233,34 @@ def animate_walk_side(
         l_src = far_leg_src if s > 0 else arr
         r_src = arr if s > 0 else far_leg_src
 
-        l_rgba, l_m = _shift_region(l_src, left_leg_mask, dy=l_dy, dx=l_dx)
-        r_rgba, r_m = _shift_region(r_src, right_leg_mask, dy=r_dy, dx=r_dx)
-        u_rgba, u_m = _shift_region(arr, upper_mask, dy=bob, dx=0)
+        def _render_sheared_leg(src: np.ndarray, mask: np.ndarray, sign: float, dy_foot: int) -> None:
+            for y in range(leg_split_y, y1 + 1):
+                if y >= h:
+                    break
+                row_xs = np.nonzero(mask[y])[0]
+                if len(row_xs) == 0:
+                    continue
+                t = (y - leg_split_y) / leg_span_y  # 0.0 at hip -> 1.0 at sole
+                dx = int(round(sign * s * eff_stride * t))
+                # Only lift the lower half of the leg/boot so the hip never detaches upward
+                dy = dy_foot if t >= 0.45 else bob
+                ny = y + dy
+                if not (0 <= ny < h):
+                    continue
+                for x in row_xs:
+                    nx = int(x) + dx
+                    if 0 <= nx < w:
+                        canvas[ny, nx] = src[y, x]
 
         # Painter's order: receding leg first -> leading leg -> upper body on top
         if s > 0:
-            canvas[l_m] = l_rgba[l_m]
-            canvas[r_m] = r_rgba[r_m]
+            _render_sheared_leg(l_src, left_leg_mask, sign=-1.0, dy_foot=l_dy)
+            _render_sheared_leg(r_src, right_leg_mask, sign=1.0, dy_foot=r_dy)
         else:
-            canvas[r_m] = r_rgba[r_m]
-            canvas[l_m] = l_rgba[l_m]
+            _render_sheared_leg(r_src, right_leg_mask, sign=1.0, dy_foot=r_dy)
+            _render_sheared_leg(l_src, left_leg_mask, sign=-1.0, dy_foot=l_dy)
+
+        u_rgba, u_m = _shift_region(arr, upper_mask, dy=bob, dx=0)
         canvas[u_m] = u_rgba[u_m]
         frames.append(Image.fromarray(canvas, mode="RGBA"))
 
