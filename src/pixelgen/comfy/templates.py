@@ -142,6 +142,25 @@ ARCHETYPES: dict[str, SpriteArchetype] = {
         template_filename=None,
         default_cn_strength=0.0,
     ),
+    "weapon_prop": SpriteArchetype(
+        name="weapon_prop",
+        description="Standalone upright RPG weapon sprite (axe, sword, mace, staff) ready for hand sockets (24x24 - 32x32)",
+        grid_cols=1,
+        grid_rows=1,
+        frame_count=1,
+        default_size=28,
+        default_tag="weapon",
+        default_duration_ms=100,
+        default_pivot=PivotMode.CENTER,
+        prompt_framing=(
+            "single upright vertical RPG weapon sprite of {prompt}, "
+            "vertical wooden handle pointing straight down and sharp gleaming steel blade at top, "
+            "crisp readable fantasy game icon on solid pure white background"
+        ),
+        extra_negative="character, person, warrior, hand, fingers, holding, crossed weapons, diagonal, tilted, sprite sheet, multiple weapons, grid",
+        template_filename="weapon_axe_1x1.png",
+        default_cn_strength=0.62,
+    ),
 }
 
 
@@ -554,8 +573,46 @@ def generate_matched_side_silhouette(
     return save_path
 
 
+def generate_weapon_axe_1x1(path: Path, size: int = 1024) -> Path:
+    """Create a crisp 1x1 white-on-black upright Viking battleaxe scribble guide."""
+    img = Image.new("RGB", (size, size), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = size // 2
+    lw = max(8, size // 96)
+
+    # Straight vertical wooden shaft + pommel at bottom
+    shaft_w = int(size * 0.035)
+    top_y = int(size * 0.14)
+    bot_y = int(size * 0.86)
+    draw.rectangle([cx - shaft_w, top_y, cx + shaft_w, bot_y], outline=(255, 255, 255), width=lw)
+    draw.ellipse([cx - shaft_w * 2, bot_y - shaft_w, cx + shaft_w * 2, bot_y + shaft_w * 2], outline=(255, 255, 255), width=lw)
+
+    # Top finial spike
+    draw.polygon([(cx - shaft_w, top_y), (cx + shaft_w, top_y), (cx, top_y - int(size * 0.06))], outline=(255, 255, 255), width=lw)
+
+    # Symmetrical curved double-headed Viking axe blades
+    by_mid = int(size * 0.30)
+    b_in = int(size * 0.06)
+    b_out = int(size * 0.25)
+    b_h = int(size * 0.16)
+    for sign in (-1, 1):
+        pts = [
+            (cx + sign * shaft_w, by_mid - b_in),
+            (cx + sign * int(b_out * 0.78), by_mid - b_h),
+            (cx + sign * b_out, by_mid - int(b_h * 0.45)),
+            (cx + sign * b_out, by_mid + int(b_h * 0.45)),
+            (cx + sign * int(b_out * 0.78), by_mid + b_h),
+            (cx + sign * shaft_w, by_mid + b_in),
+        ]
+        draw.polygon(pts, outline=(255, 255, 255), width=lw)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG")
+    return path
+
+
 def ensure_default_templates() -> dict[str, Path]:
-    """Generate all default 2x2 scribble pose templates in assets/templates/."""
+    """Generate all default scribble pose & weapon templates in assets/templates/."""
     TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
     generate_single_frame_walk_poses()
     return {
@@ -564,4 +621,5 @@ def ensure_default_templates() -> dict[str, Path]:
         "slime_bounce_2x2": generate_slime_bounce_2x2(TEMPLATES_DIR / "slime_bounce_2x2.png"),
         "quadruped_walk_2x2": generate_quadruped_walk_2x2(TEMPLATES_DIR / "quadruped_walk_2x2.png"),
         "boss_idle_2x2": generate_boss_idle_2x2(TEMPLATES_DIR / "boss_idle_2x2.png"),
+        "weapon_axe_1x1": generate_weapon_axe_1x1(TEMPLATES_DIR / "weapon_axe_1x1.png"),
     }

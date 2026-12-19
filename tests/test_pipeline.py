@@ -175,6 +175,7 @@ def test_archetypes_templates_and_static_prop_workflow(tmp_path: Path) -> None:
         "slime_bounce_2x2",
         "quadruped_walk_2x2",
         "boss_idle_2x2",
+        "weapon_axe_1x1",
     }
     assert set(templates.keys()) == expected
     for path in templates.values():
@@ -461,3 +462,42 @@ def test_tight_crop_on_white_always_square_pads_tall_sprites(tmp_path: Path) -> 
     out_im = Image.open(out_p)
     assert out_im.width == out_im.height, f"Expected square padded ref, got {out_im.size}"
     assert out_im.width >= 110, "Square pad must fit full character height without clipping"
+
+
+def test_modular_weapon_sockets_and_zero_mixel_compositor() -> None:
+    from pixelgen.sanitizer import composite_weapon_on_frames, detect_hand_sockets, detect_weapon_grip
+
+    # Simple 4-dir 64x64 unarmed character
+    char_frame = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(char_frame)
+    draw.rectangle([22, 10, 41, 56], fill=(140, 80, 60, 255))
+
+    # Crisp upright 24x24 battleaxe prop (wooden handle at x=12, steel blade at top)
+    axe = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(axe)
+    ad.rectangle([11, 4, 13, 21], fill=(120, 70, 30, 255))  # handle
+    ad.rectangle([5, 3, 19, 10], fill=(200, 205, 215, 255))  # steel blade
+
+    gx, gy = detect_weapon_grip(np.asarray(axe))
+    assert 10 <= gx <= 14 and 15 <= gy <= 20, f"Unexpected weapon grip: {(gx, gy)}"
+
+    tags = [
+        AnimationTag(name="walk_down", from_frame=0, to_frame=0, duration_ms=150),
+        AnimationTag(name="walk_up", from_frame=1, to_frame=1, duration_ms=150),
+        AnimationTag(name="walk_right", from_frame=2, to_frame=2, duration_ms=150),
+        AnimationTag(name="walk_left", from_frame=3, to_frame=3, duration_ms=150),
+    ]
+    frames = [char_frame.copy() for _ in range(4)]
+    sockets = detect_hand_sockets(frames, tags)
+    assert len(sockets) == 4
+    assert sockets[0].x < sockets[1].x, "Front right-hand (viewer left) must mirror to viewer right on Back view"
+    assert sockets[2].flip_x is False and sockets[3].flip_x is True
+
+    composited, w_layers = composite_weapon_on_frames(frames, axe, sockets)
+    assert len(composited) == 4 and len(w_layers) == 4
+    for cf in composited:
+        arr = np.asarray(cf)
+        # Binary alpha invariant preserved (0 or 255 only)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+        # Steel blade pixels must be present in composited frame
+        assert np.any((arr[..., 0] == 200) & (arr[..., 3] == 255))

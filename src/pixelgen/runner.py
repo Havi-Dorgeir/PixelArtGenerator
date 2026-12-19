@@ -482,7 +482,11 @@ class PipelineRunner:
             )
 
         # ARCHETYPE or STATIC
-        arch_name = "static_prop" if recipe.mode == RecipeMode.STATIC else recipe.archetype
+        arch_name = (
+            recipe.archetype
+            if recipe.archetype in ("static_prop", "weapon_prop") or recipe.mode != RecipeMode.STATIC
+            else "static_prop"
+        )
         arch = get_archetype(arch_name)
         control_path = TEMPLATES_DIR / arch.template_filename if arch.template_filename else None
         uploaded = client.upload_image(control_path) if control_path else None

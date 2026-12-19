@@ -155,6 +155,15 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--out-dir", type=Path, default=None)
     _add_palette_flags(gen)
 
+    # --- equip (offline 0-GPU modular weapon socket compositor) ---
+    eq = sub.add_parser("equip", help="Attach a standalone weapon sprite to any character spritesheet via hand sockets (0 GPU)")
+    eq.add_argument("character", type=Path, help="Character export directory (containing _sheet.png & .json) or _sheet.png path")
+    eq.add_argument("weapon", type=Path, help="Standalone sanitized weapon PNG (e.g. from --archetype weapon_prop)")
+    eq.add_argument("--name", required=True)
+    eq.add_argument("--scale", type=float, default=1.0, help="Nearest-neighbor weapon scale multiplier (default: 1.0)")
+    eq.add_argument("--match-palette", action="store_true", help="Quantize weapon pixels into the character's exact palette")
+    eq.add_argument("--out-dir", type=Path, default=None)
+
     # --- sanitize (offline deterministic re-sanitization) ---
     san = sub.add_parser("sanitize", help="Re-sanitize an existing raw PNG sheet offline")
     san.add_argument("input", type=Path)
@@ -298,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "generate":
-        mode = RecipeMode.STATIC if args.archetype == "static_prop" else RecipeMode.ARCHETYPE
+        mode = RecipeMode.STATIC if args.archetype in ("static_prop", "weapon_prop") else RecipeMode.ARCHETYPE
         recipe = AssetRecipe(
             name=args.name,
             prompt=args.prompt,
@@ -314,6 +323,103 @@ def main(argv: list[str] | None = None) -> int:
             duration_ms=args.duration,
         )
         _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
+    if args.command == "equip":
+        import json as _json
+        import numpy as _np
+        from pixelgen.sanitizer import composite_weapon_on_frames, detect_hand_sockets
+
+        char_in: Path = args.character.resolve()
+        if char_in.is_dir():
+            sheets = sorted(char_in.glob("*_sheet.png"))
+            if not sheets:
+                raise FileNotFoundError(f"No *_sheet.png found in {char_in}")
+            sheet_path = sheets[0]
+            cand_json = sheet_path.with_name(sheet_path.stem.replace("_sheet", "") + ".json")
+            if cand_json.is_file():
+                atlas_path = cand_json
+            else:
+                jsons = [p for p in sorted(char_in.glob("*.json")) if p.name != "manifest.json"]
+                atlas_path = jsons[0] if jsons else None
+        else:
+            sheet_path = char_in
+            cand_json = sheet_path.with_name(sheet_path.stem.replace("_sheet", "") + ".json")
+            atlas_path = cand_json if cand_json.is_file() else None
+
+        sheet_img = Image.open(sheet_path).convert("RGBA")
+        tags: list[AnimationTag] = []
+        if atlas_path and atlas_path.is_file():
+            atlas_data = _json.loads(atlas_path.read_text(encoding="utf-8"))
+            frame_entries = atlas_data.get("frames", {})
+            first_f = next(iter(frame_entries.values()))["frame"] if isinstance(frame_entries, dict) and frame_entries else None
+            fw = int(first_f["w"]) if first_f else sheet_img.height
+            fh = int(first_f["h"]) if first_f else sheet_img.height
+            n_frames = len(frame_entries) if frame_entries else max(1, sheet_img.width // fw)
+            for ft in atlas_data.get("meta", {}).get("frameTags", []):
+                tags.append(
+                    AnimationTag(
+                        name=str(ft["name"]),
+                        from_frame=int(ft["from"]),
+                        to_frame=int(ft["to"]),
+                        duration_ms=150,
+                    )
+                )
+        else:
+            fw = fh = sheet_img.height
+            n_frames = max(1, sheet_img.width // fw)
+            tags = [AnimationTag(name="walk_down", from_frame=0, to_frame=n_frames - 1, duration_ms=150)]
+
+        char_frames = [
+            sheet_img.crop((i * fw, 0, (i + 1) * fw, fh)) for i in range(n_frames)
+        ]
+        weapon_img = Image.open(args.weapon).convert("RGBA")
+
+        # Extract character palette (and optionally union weapon colors)
+        char_arr = _np.asarray(sheet_img, dtype=_np.uint8)
+        char_pal_rgb = _np.unique(char_arr[char_arr[..., 3] >= 128, :3], axis=0)
+        sockets = detect_hand_sockets(char_frames, tags)
+        composited, _weapon_layers = composite_weapon_on_frames(
+            char_frames,
+            weapon_img,
+            sockets,
+            palette_rgb=char_pal_rgb if args.match_palette else None,
+            weapon_scale=args.scale,
+        )
+
+        # Build unified indexed palette hex list from composited frames
+        all_rgb = _np.concatenate(
+            [_np.asarray(f, dtype=_np.uint8)[_np.asarray(f)[..., 3] >= 128, :3] for f in composited],
+            axis=0,
+        )
+        uniq_rgb = _np.unique(all_rgb, axis=0)
+        pal_hex = [f"#{int(r):02x}{int(g):02x}{int(b):02x}" for r, g, b in uniq_rgb]
+
+        preview_cols = 4 if n_frames >= 8 and n_frames % 4 == 0 else None
+        spec = SpriteSpec(
+            name=args.name,
+            frame_count=n_frames,
+            grid_cols=preview_cols or n_frames,
+            grid_rows=(n_frames // preview_cols) if preview_cols else 1,
+            animations=tags,
+            sanitizer=SanitizerConfig(target_width=fw, target_height=fh),
+        )
+        res = export_to_aseprite(
+            composited,
+            pal_hex,
+            spec,
+            cfg,
+            out_dir=args.out_dir,
+            preview_scale=6,
+            preview_cols=preview_cols,
+        )
+        # Inject hand socket coordinates directly into exported JSON game atlas
+        if res.atlas_json_path.is_file():
+            atlas_out = _json.loads(res.atlas_json_path.read_text(encoding="utf-8"))
+            atlas_out["sockets"] = [s.to_dict() for s in sockets]
+            res.atlas_json_path.write_text(_json.dumps(atlas_out, indent=2), encoding="utf-8")
+        _print_result(res)
+        print(f"Sockets exported:  {len(sockets)} frames written into {res.atlas_json_path.name}")
         return 0
 
     if args.command == "sanitize":

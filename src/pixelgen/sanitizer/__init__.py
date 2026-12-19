@@ -17,8 +17,15 @@ from .color import (
     srgb_to_oklab,
 )
 from .engine import sanitize_frames, sanitize_spritesheet, slice_spritesheet
+from .sockets import (
+    HandSocket,
+    composite_weapon_on_frames,
+    detect_hand_sockets,
+    detect_weapon_grip,
+)
 
 __all__ = [
+    "HandSocket",
     "animate_death",
     "animate_hit",
     "animate_idle",
@@ -26,6 +33,9 @@ __all__ = [
     "animate_walk_cycle_4f",
     "animate_walk_side",
     "build_animation_suite",
+    "composite_weapon_on_frames",
+    "detect_hand_sockets",
+    "detect_weapon_grip",
     "extract_adaptive_palette",
     "load_palette",
     "quantize_to_palette",
