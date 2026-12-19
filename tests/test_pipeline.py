@@ -446,3 +446,18 @@ def test_rembg_restores_enclosed_non_bg_holes_only() -> None:
     fixed = _restore_enclosed_non_bg_holes(img, mask)
     assert fixed[8, 8], "Falsely punched silver helmet interior must be restored"
     assert not fixed[22, 22], "Genuine enclosed background gap must remain transparent"
+
+
+def test_tight_crop_on_white_always_square_pads_tall_sprites(tmp_path: Path) -> None:
+    from pixelgen.runner import _tight_crop_on_white
+
+    # Tall skinny character (30x110) on white background — must be square-padded so CLIPVisionEncode(crop='center')
+    # never decapitates the head or clips the boots!
+    tall = Image.new("RGBA", (128, 128), (255, 255, 255, 255))
+    draw = ImageDraw.Draw(tall)
+    draw.rectangle([49, 8, 78, 118], fill=(150, 30, 40, 255))
+
+    out_p = _tight_crop_on_white(tall, tmp_path / "ref_sq.png")
+    out_im = Image.open(out_p)
+    assert out_im.width == out_im.height, f"Expected square padded ref, got {out_im.size}"
+    assert out_im.width >= 110, "Square pad must fit full character height without clipping"

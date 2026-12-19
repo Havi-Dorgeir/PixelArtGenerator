@@ -91,18 +91,22 @@ class AssetRecipe(BaseModel):
 
 
 def _tight_crop_on_white(img: Image.Image, save_path: Path) -> Path:
+    """Crop character and center-pad onto a SQUARE white canvas (+18% margin).
+
+    Square padding is mandatory for CLIPVisionEncode(crop='center') in Hunyuan3D-2.0
+    and IP-Adapter — without it, tall slender sprites (e.g. cloaked vampires) get
+    decapitated & leg-clipped into a torso-only box!
+    """
     arr = np.asarray(img.convert("RGBA"), dtype=np.uint8)
     nobg = remove_background_semantic(arr)
     box = _bbox(nobg)
     if box is not None:
         y0, y1, x0, x1 = box
-        h, w = nobg.shape[:2]
-        crop = Image.fromarray(
-            nobg[max(0, y0 - 24) : min(h, y1 + 24), max(0, x0 - 24) : min(w, x1 + 24)],
-            mode="RGBA",
-        )
-        white = Image.new("RGBA", crop.size, (255, 255, 255, 255))
-        white.alpha_composite(crop)
+        crop = Image.fromarray(nobg[y0:y1, x0:x1], mode="RGBA")
+        cw, ch = crop.size
+        side = max(64, int(round(max(cw, ch) * 1.18)))
+        white = Image.new("RGBA", (side, side), (255, 255, 255, 255))
+        white.alpha_composite(crop, ((side - cw) // 2, (side - ch) // 2))
         white.convert("RGB").save(save_path, format="PNG")
     else:
         img.convert("RGB").save(save_path, format="PNG")
