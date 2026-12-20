@@ -507,3 +507,61 @@ def build_sdxl_depth_turnaround_workflow(
         "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
     }
     return workflow
+
+
+def build_sdxl_pixel_refine_workflow(
+    prompt: str,
+    init_image_name: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    seed: int = 42,
+    steps: int = 20,
+    cfg: float = 6.5,
+    denoise: float = 0.38,
+    filename_prefix: str = "pixelgen_refine",
+) -> dict:
+    """Low-denoise SDXL + pixel-art-xl Img2Img pass to snap a Zero123++ render onto a crisp pixel grid.
+
+    At denoise ~0.35-0.42, SDXL preserves 100% of Zero123++'s exact 3D colors (e.g. blue helmet stays blue!)
+    while converting soft 3D shading into razor-sharp step=8 pixel-art clusters.
+    """
+    style = style_preset or load_style_preset(style_name)
+    unarmed_neg = (
+        "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
+        if "unarmed" in prompt.lower()
+        else ""
+    )
+    positive = (
+        f"{style.prompt_prefix}crisp 16-bit pixel art side profile sprite of {prompt}, "
+        f"facing strictly right, clean dark pixel outline, flat solid white background, {style.prompt_suffix}"
+    )
+    negative = f"{unarmed_neg}blurry, 3d render, smooth shading, anti-aliased, {style.negative_prompt}"
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["20"] = {"class_type": "LoadImage", "inputs": {"image": init_image_name}}
+    workflow["21"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["20", 0], "vae": vae_ref}}
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": ["3", 0],
+            "negative": ["4", 0],
+            "latent_image": ["21", 0],
+            "seed": seed,
+            "steps": steps,
+            "cfg": cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": denoise,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow

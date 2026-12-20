@@ -18,6 +18,7 @@ from .workflows import (
     build_sdxl_depth_turnaround_workflow,
     build_sdxl_hero_workflow,
     build_sdxl_ipadapter_view_workflow,
+    build_sdxl_pixel_refine_workflow,
     build_sdxl_pixel_sheet_workflow,
 )
 
@@ -30,6 +31,7 @@ __all__ = [
     "build_sdxl_depth_turnaround_workflow",
     "build_sdxl_hero_workflow",
     "build_sdxl_ipadapter_view_workflow",
+    "build_sdxl_pixel_refine_workflow",
     "build_sdxl_pixel_sheet_workflow",
     "ensure_comfy_running",
     "ensure_default_templates",

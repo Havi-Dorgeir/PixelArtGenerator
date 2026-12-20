@@ -501,3 +501,32 @@ def test_modular_weapon_sockets_and_zero_mixel_compositor() -> None:
         assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
         # Steel blade pixels must be present in composited frame
         assert np.any((arr[..., 0] == 200) & (arr[..., 3] == 255))
+
+
+def test_per_band_color_scorer_penalizes_helmet_color_drift_and_zero123_slicer() -> None:
+    from pixelgen.runner import score_view_candidate
+    from pixelgen.zero123 import slice_zero123_grid
+
+    # Paladin-like front sprite: BLUE helmet (top 35%), BLUE torso, GOLD boots (bottom 30%)
+    front = np.zeros((100, 100, 4), dtype=np.uint8)
+    front[10:40, 35:65] = (60, 130, 230, 255)   # blue helmet
+    front[40:72, 35:65] = (70, 140, 225, 255)   # blue torso
+    front[72:95, 35:65] = (230, 185, 50, 255)   # gold boots
+
+    # Good side sprite: keeps BLUE helmet & GOLD boots
+    good_side = front.copy()
+    # Bad side sprite: swaps GOLD onto helmet & BLUE onto boots (same global colors, wrong bands!)
+    swapped_side = np.zeros((100, 100, 4), dtype=np.uint8)
+    swapped_side[10:40, 35:65] = (230, 185, 50, 255)  # WRONG gold helmet!
+    swapped_side[40:72, 35:65] = (70, 140, 225, 255)
+    swapped_side[72:95, 35:65] = (60, 130, 230, 255)
+
+    sc_good = score_view_candidate(front, good_side, is_back=False)
+    sc_bad = score_view_candidate(front, swapped_side, is_back=False)
+    assert sc_good - sc_bad > 0.15, f"Per-band color scorer must penalize helmet color swap ({sc_good:.3f} vs {sc_bad:.3f})"
+
+    # Verify Zero123++ 2x3 grid slicer produces all 7 named tiles of exact 320x320 dimensions
+    grid = Image.new("RGB", (640, 960), (255, 255, 255))
+    tiles = slice_zero123_grid(grid)
+    assert len(tiles) == 7
+    assert tiles["side_right_topdown"].size == (320, 320)

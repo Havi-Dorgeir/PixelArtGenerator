@@ -132,7 +132,14 @@ def main(argv: list[str] | None = None) -> int:
     w4.add_argument("--size", type=int, default=64)
     w4.add_argument("--frames", type=int, default=4)
     w4.add_argument("--candidates", type=int, default=3, help="Candidates per view to auto-score & pick best (default: 3)")
-    w4.add_argument("--use-3d", action="store_true", help="Use Hunyuan3D-2.0 Image-to-3D mesh for true 3D-rotated contours")
+    w4.add_argument("--use-3d", action="store_true", help="Enable 3D-guided side profiles")
+    w4.add_argument(
+        "--3d-mode",
+        dest="three_d_mode",
+        choices=("depth", "zero123"),
+        default="depth",
+        help="3D backend when --use-3d is set: 'depth' (Hunyuan3D+Depth) or 'zero123' (Zero123++ v1.2 Reference-Attention)",
+    )
     w4.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
     w4.add_argument("--seed", type=int, default=304)
     w4.add_argument("--steps", type=int, default=None)
@@ -297,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             frames_per_anim=args.frames,
             view_candidates=args.candidates,
             use_3d=args.use_3d,
+            three_d_mode=args.three_d_mode,
             palette=_parse_palette_args(args),
             outline=OutlineMode(args.outline) if args.outline else None,
             seed=args.seed,

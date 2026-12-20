@@ -16,6 +16,7 @@ from pixelgen.comfy import (
     build_sdxl_depth_turnaround_workflow,
     build_sdxl_hero_workflow,
     build_sdxl_ipadapter_view_workflow,
+    build_sdxl_pixel_refine_workflow,
     build_sdxl_pixel_sheet_workflow,
     ensure_comfy_running,
     ensure_default_templates,
@@ -77,7 +78,11 @@ class AssetRecipe(BaseModel):
     )
     use_3d: bool = Field(
         default=False,
-        description="Use Hunyuan3D-2.0 Image-to-3D mesh + orthographic 3D contours for true 3D horn/helmet rotation",
+        description="Enable 3D-guided side profiles (depth via Hunyuan3D-2.0 or textured multi-view via Zero123++ v1.2)",
+    )
+    three_d_mode: str = Field(
+        default="depth",
+        description="3D side-view backend when use_3d=True: 'depth' (Hunyuan3D+Depth) or 'zero123' (Zero123++ v1.2 Reference-Attention)",
     )
     palette: PaletteSpec | None = Field(
         default=None, description="Overrides style.default_palette when provided"
@@ -135,15 +140,29 @@ def score_view_candidate(
     ch = max(1, cbox[1] - cbox[0])
     height_score = max(0.0, 1.0 - abs(ch - fh) / fh)
 
-    # 3D Oklab color histogram intersection (measures armor/helmet/cape material consistency)
-    f_ok = srgb_to_oklab(front_nobg[front_nobg[..., 3] >= 128, :3])
-    c_ok = srgb_to_oklab(cand_nobg[cand_nobg[..., 3] >= 128, :3])
+    # 3D Oklab color histogram intersection: global + 3 vertical anatomical bands (Head / Torso / Legs).
+    # Per-band scoring immediately catches helmet/armor color drift (e.g. blue helmet turning gold)!
     ranges = [(0.0, 1.0), (-0.4, 0.4), (-0.4, 0.4)]
-    fh_hist, _ = np.histogramdd(f_ok, bins=6, range=ranges)
-    ch_hist, _ = np.histogramdd(c_ok, bins=6, range=ranges)
-    fh_hist = fh_hist / max(1.0, float(fh_hist.sum()))
-    ch_hist = ch_hist / max(1.0, float(ch_hist.sum()))
-    color_score = float(np.sum(np.minimum(fh_hist, ch_hist)))
+
+    def _hist_overlap(a_rgba: np.ndarray, b_rgba: np.ndarray) -> float:
+        a_px = a_rgba[a_rgba[..., 3] >= 128, :3]
+        b_px = b_rgba[b_rgba[..., 3] >= 128, :3]
+        if len(a_px) == 0 or len(b_px) == 0:
+            return 0.0
+        ah, _ = np.histogramdd(srgb_to_oklab(a_px), bins=6, range=ranges)
+        bh, _ = np.histogramdd(srgb_to_oklab(b_px), bins=6, range=ranges)
+        ah = ah / max(1.0, float(ah.sum()))
+        bh = bh / max(1.0, float(bh.sum()))
+        return float(np.sum(np.minimum(ah, bh)))
+
+    global_color = _hist_overlap(front_nobg, cand_nobg)
+    band_weights = ((0.0, 0.35, 0.45), (0.35, 0.70, 0.35), (0.70, 1.0, 0.20))
+    band_color = 0.0
+    for r0, r1, bw in band_weights:
+        fy0, fy1 = fbox[0] + int(fh * r0), fbox[0] + max(1, int(fh * r1))
+        cy0, cy1 = cbox[0] + int(ch * r0), cbox[0] + max(1, int(ch * r1))
+        band_color += bw * _hist_overlap(front_nobg[fy0:fy1], cand_nobg[cy0:cy1])
+    color_score = 0.40 * global_color + 0.60 * band_color
 
     if not is_back:
         # Head-only tight-bbox asymmetry check: ignores asymmetrical weapons/capes on the body,
@@ -342,9 +361,90 @@ class PipelineRunner:
             back_raw = _pick_best_view("up", back_pose_up, cn_str=0.65, base_seed=recipe.seed)
             back_raw.save(views_dir / "back_raw.png", format="PNG")
 
-            # 2. SIDE VIEW ('right'): 3D Depth + Cross-View Self-Attention (1280x640 [Frozen Front | Side])
-            #    OR 2D matched open-crown silhouette fallback.
-            if recipe.use_3d:
+            # 2. SIDE VIEW ('right'):
+            #    - use_3d + three_d_mode=='zero123': Zero123++ v1.2 Reference-Attention -> low-denoise pixel-art-xl refine
+            #    - use_3d + three_d_mode=='depth':   Hunyuan3D-2.0 -> 78-deg 3D Depth + Cross-View Self-Attention
+            #    - 2D fallback:                      matched open-crown silhouette guide
+            if recipe.use_3d and recipe.three_d_mode == "zero123":
+                import httpx as _httpx
+                from pixelgen.zero123 import run_zero123_multiview
+
+                # Ask ComfyUI to unload SDXL from VRAM before Zero123++ (~3.4 GB) runs on 8 GB GPUs
+                try:
+                    _httpx.post(
+                        f"{client.base_url}/free",
+                        json={"unload_models": True, "free_memory": True},
+                        timeout=10.0,
+                    )
+                except Exception:
+                    pass
+
+                print("Running Zero123++ v1.2 Multi-View Diffusion (Reference-Attention)...")
+                z_paths = run_zero123_multiview(
+                    ref_crop, views_dir, seed=recipe.seed, comfy_dir=self.config.comfy_dir
+                )
+                z_side = Image.open(z_paths["side_right_topdown"]).convert("RGBA")
+                # Place Zero123++ side render onto a clean white 1024x1024 canvas matching Front Hero height
+                z_nobg = remove_background_semantic(np.asarray(z_side, dtype=np.uint8))
+                zbox = _bbox(z_nobg)
+                fbox = _bbox(front_nobg)
+                canvas_z = Image.new("RGBA", front_raw.size, (255, 255, 255, 255))
+                if zbox is not None and fbox is not None:
+                    zcrop = Image.fromarray(z_nobg[zbox[0] : zbox[1], zbox[2] : zbox[3]], mode="RGBA")
+                    fh_raw = max(1, fbox[1] - fbox[0])
+                    sc = fh_raw / max(1, zcrop.height)
+                    nw = max(32, min(front_raw.width - 32, int(round(zcrop.width * sc))))
+                    nh = max(32, min(front_raw.height - 32, int(round(zcrop.height * sc))))
+                    z_res = zcrop.resize((nw, nh), Image.Resampling.LANCZOS)
+                    canvas_z.alpha_composite(z_res, ((front_raw.width - nw) // 2, fbox[1] - nh))
+                else:
+                    canvas_z = z_side.resize(front_raw.size, Image.Resampling.LANCZOS)
+
+                z_init_path = views_dir / "zero123_side_aligned.png"
+                canvas_z.convert("RGB").save(z_init_path, format="PNG")
+                z_up = client.upload_image(z_init_path)
+
+                n_cand = recipe.view_candidates
+                best_right: Image.Image | None = None
+                best_right_score = -1.0
+                cand_rights: list[Image.Image] = []
+                for c_idx in range(n_cand):
+                    c_seed = recipe.seed + 100 + c_idx * 17
+                    print(
+                        f"Refining Zero123++ 'right' into pixel art candidate {c_idx + 1}/{n_cand} (seed={c_seed})..."
+                    )
+                    cand_img = client.run_workflow(
+                        build_sdxl_pixel_refine_workflow(
+                            prompt=recipe.prompt,
+                            init_image_name=z_up,
+                            style_preset=style,
+                            seed=c_seed,
+                            steps=recipe.steps or 20,
+                            denoise=0.38,
+                            filename_prefix=f"pixelgen_{recipe.name}_z123_right_c{c_idx}",
+                        )
+                    )[0].convert("RGBA")
+                    cand_rights.append(cand_img)
+                    r_sc = score_view_candidate(
+                        front_nobg,
+                        remove_background_semantic(np.asarray(cand_img, dtype=np.uint8)),
+                        is_back=False,
+                    )
+                    print(f"   candidate {c_idx + 1}: right score = {r_sc:.3f}")
+                    if r_sc > best_right_score:
+                        best_right_score = r_sc
+                        best_right = cand_img
+
+                if len(cand_rights) > 1:
+                    thumb = 256
+                    strip = Image.new("RGBA", (thumb * len(cand_rights), thumb), (255, 255, 255, 255))
+                    for i, im in enumerate(cand_rights):
+                        strip.paste(im.resize((thumb, thumb), Image.Resampling.NEAREST), (i * thumb, 0))
+                    strip.save(views_dir / "candidates_right.png", format="PNG")
+                assert best_right is not None
+                right_raw = best_right
+                right_raw.save(views_dir / "right_raw.png", format="PNG")
+            elif recipe.use_3d:
                 from pixelgen.mesh3d import render_mesh_depth_pair
 
                 glb_path = views_dir / f"{recipe.name}.glb"
