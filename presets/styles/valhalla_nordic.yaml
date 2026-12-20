@@ -1,0 +1,24 @@
+name: valhalla_nordic
+description: "AC Valhalla inspired gritty northern dark-age pixel art (wet slate stone, peat mud, vibrant mossy olive grass, autumn amber)"
+checkpoint: sd_xl_base_1.0.safetensors
+loras:
+  - name: pixel-art-xl.safetensors
+    strength_model: 1.0
+    strength_clip: 1.0
+controlnet: controlnet-scribble-sdxl-1.0.safetensors
+ipadapter: ip-adapter-plus_sdxl_vit-h.safetensors
+clip_vision: CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors
+width: 1024
+height: 1024
+steps: 24
+cfg: 7.0
+sampler: euler
+scheduler: normal
+prompt_prefix: "pixel art, gritty viking dark ages aesthetic like AC Valhalla, wet weathered slate stone, earthy mud, vibrant olive green highland moss, crisp 16-bit pixel clusters, "
+prompt_suffix: "atmospheric northern rpg, high contrast between stone and foliage, sharp pixel edges, no anti-aliasing"
+negative_prompt: "neon colors, monochrome blue, uniform cyan, blurry, soft gradient, 3d render, photorealistic, mixels, watermark, text"
+default_palette:
+  mode: strict
+  base: valhalla_24
+  dither: false
+default_outline: none

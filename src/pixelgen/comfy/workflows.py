@@ -675,14 +675,16 @@ def build_sdxl_seamless_tile_workflow(
     """Generate a flat orthographic top-down game texture tile (full-bleed, zero borders/objects)."""
     style = style_preset or load_style_preset(style_name)
     positive = (
-        f"{style.prompt_prefix}seamless repeatable top-down 2d rpg ground texture tile of {prompt}, "
-        f"flat orthographic overhead view, edge-to-edge full frame texture, uniform lighting, "
-        f"crisp 16-bit pixel art clusters, {style.prompt_suffix}"
+        f"{style.prompt_prefix}full-bleed edge-to-edge seamless repeatable top-down 2d rpg ground surface of {prompt}, "
+        f"flat orthographic overhead view filling 100 percent of the image, gentle subtle shading, soft uniform surface, "
+        f"clean readable 16-bit pixel art clusters"
     )
     negative = (
-        f"character, person, sprite, isolated object, white background, border, frame, grid lines, "
-        f"window, arch, doorway, door, building, tower, facade, stairs, "
-        f"perspective, horizon, sky, shadows from one side, text, vignette, blurry, 3d render, {style.negative_prompt}"
+        f"character, person, sprite, isolated object, isolated tile, floating island, square block, empty margin, "
+        f"platformer, side view, cross section, dirt underside, soil layer, cliff edge, bevel, 3d cube, "
+        f"white background, beige background, border, frame, grid lines, water, lake, puddle, "
+        f"window, arch, doorway, door, building, tower, facade, stairs, trees, bushes, large boulders, deep black holes, "
+        f"high contrast harsh dark shadows, perspective, horizon, sky, text, vignette, blurry, 3d render, {style.negative_prompt}"
     )
 
     workflow: dict[str, dict] = {}
@@ -725,17 +727,20 @@ def build_sdxl_seam_inpaint_workflow(
     seed: int = 42,
     steps: int | None = None,
     cfg: float | None = None,
-    denoise: float = 0.78,
+    denoise: float = 0.62,
     filename_prefix: str = "pixelgen_tile_seamless",
 ) -> dict:
     """Heal the central cross seam of a half-offset wrapped texture so outer borders become 100% seamless."""
     style = style_preset or load_style_preset(style_name)
+    # Intentionally omit style.prompt_prefix so unrelated biome nouns (e.g. 'slate stones' on a grass layer)
+    # never bleed into the healed seam cross!
     positive = (
-        f"{style.prompt_prefix}seamless repeatable top-down 2d rpg ground texture of {prompt}, "
-        f"flat orthographic overhead view, continuous matching pattern, crisp 16-bit pixel art, {style.prompt_suffix}"
+        f"pixel art, crisp 16-bit seamless repeatable top-down 2d rpg ground texture of {prompt}, "
+        f"flat orthographic overhead view, seamlessly matching surrounding pixels"
     )
     negative = (
-        f"seam, line, cross, border, grid, character, object, white background, blurry, {style.negative_prompt}"
+        f"seam, line, cross, path, road, stones, bushes, trees, border, grid, character, object, "
+        f"white background, blurry, {style.negative_prompt}"
     )
 
     workflow: dict[str, dict] = {}

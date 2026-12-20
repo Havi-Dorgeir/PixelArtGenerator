@@ -1,0 +1,24 @@
+name: valhalla_frost
+description: "AC Valhalla Norway snowy peaks (crisp ice-blue snow, dark basalt rock, weathered brown timber, pine needles)"
+checkpoint: sd_xl_base_1.0.safetensors
+loras:
+  - name: pixel-art-xl.safetensors
+    strength_model: 1.0
+    strength_clip: 1.0
+controlnet: controlnet-scribble-sdxl-1.0.safetensors
+ipadapter: ip-adapter-plus_sdxl_vit-h.safetensors
+clip_vision: CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors
+width: 1024
+height: 1024
+steps: 24
+cfg: 7.0
+sampler: euler
+scheduler: normal
+prompt_prefix: "pixel art, AC Valhalla Norway winter mountains, crisp clean white and ice-blue snow, dark slate basalt rock, warm brown timber, crisp 16-bit pixel clusters, "
+prompt_suffix: "atmospheric nordic rpg, clean readable pixel texture, no anti-aliasing"
+negative_prompt: "muddy brown snow, neon colors, blurry, soft gradient, 3d render, photorealistic, mixels, watermark, text"
+default_palette:
+  mode: strict
+  base: valhalla_frost_20
+  dither: false
+default_outline: none
