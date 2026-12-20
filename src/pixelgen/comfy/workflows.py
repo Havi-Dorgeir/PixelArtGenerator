@@ -198,10 +198,13 @@ def build_sdxl_ipadapter_view_workflow(
     if view == "up":
         view_pos = (
             "BACK VIEW, REAR VIEW, SEEN FROM BEHIND, facing completely away from camera, "
-            "back of head, back of identical helmet and headgear, full back of cloak and cape, "
-            "back of armor, heels of boots"
+            "back of head fully covered with hair or helmet, back of identical helmet and headgear, "
+            "full back of cloak and cape, back of armor, heels of boots"
         )
-        view_neg = "front view, face, eyes, mouth, nose, beard, mustache, chest, looking at camera, portrait"
+        view_neg = (
+            "front view, face, eyes, mouth, nose, beard, mustache, chest, looking at camera, portrait, "
+            "bald, bald spot, tonsure, shiny scalp, white highlight on head"
+        )
         weight = ip_weight if ip_weight is not None else 0.62
         ip_start = 0.16  # Let prompt establish rear-view pose before IP-Adapter injects colors/materials
         cn_end = 0.65  # Exact mirrored front outer contour locks horns/helmet/pauldrons!
