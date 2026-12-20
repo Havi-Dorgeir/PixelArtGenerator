@@ -540,3 +540,41 @@ def test_per_band_color_scorer_penalizes_helmet_color_drift_and_zero123_slicer()
     tiles = slice_zero123_grid(grid)
     assert len(tiles) == 7
     assert tiles["side_right_topdown"].size == (320, 320)
+
+
+def test_4dir_combat_slash_cast_and_playable_sandbox(tmp_path: Path) -> None:
+    from pixelgen.sandbox import build_playable_sandbox_html
+    from pixelgen.sanitizer import animate_combat_4dir
+
+    char = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(char).rectangle([22, 12, 41, 56], fill=(80, 130, 220, 255))
+
+    sword = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sword)
+    sd.rectangle([11, 2, 13, 16], fill=(235, 240, 250, 255))
+    sd.rectangle([8, 16, 16, 18], fill=(220, 175, 50, 255))
+    sd.rectangle([11, 18, 13, 22], fill=(120, 70, 30, 255))
+
+    allowed_rgb = {(80, 130, 220), (235, 240, 250), (220, 175, 50), (120, 70, 30)}
+    views = {d: char.copy() for d in ("down", "up", "right", "left")}
+
+    for mode, prefix in (("slash", "attack"), ("cast", "cast")):
+        frames, tags = animate_combat_4dir(views, sword, combat_style=mode, start_frame=0)
+        assert len(frames) == 16
+        assert [t.name for t in tags] == [f"{prefix}_down", f"{prefix}_up", f"{prefix}_right", f"{prefix}_left"]
+        for f in frames:
+            arr = np.asarray(f)
+            assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}, "Combat frame must preserve binary alpha"
+            opaque = arr[arr[..., 3] == 255, :3]
+            for rgb in np.unique(opaque, axis=0):
+                assert tuple(int(v) for v in rgb) in allowed_rgb, f"Combat VFX invented off-palette color: {rgb}"
+
+    # Verify playable HTML5 sandbox generator builds a self-contained HTML file
+    sheet = Image.new("RGBA", (64 * 4, 64), (0, 0, 0, 0))
+    for i in range(4):
+        sheet.paste(char, (i * 64, 0))
+    sheet.save(tmp_path / "hero_sheet.png")
+    html_p = build_playable_sandbox_html(tmp_path)
+    assert html_p.is_file()
+    content = html_p.read_text(encoding="utf-8")
+    assert "data:image/png;base64," in content and "triggerAttack" in content

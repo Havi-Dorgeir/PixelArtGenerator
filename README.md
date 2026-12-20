@@ -35,8 +35,10 @@ Most "AI pixel art" tools fail in real game engines for four reasons:
   - `strict` — locks strictly to your palette (even 2–3 colors like `downwell_3` or `gameboy_4`, with optional 2×2 Bayer dithering).
   - `expandable` — keeps your base palette and adds extra colors up to `--max-colors` *only* when an accent color exceeds `--expand-threshold` in Oklab space.
   - `auto` — builds a clean adaptive indexed palette from the sprite.
-- **0%-morphing procedural animations** — `idle`, `walk`, `hit`, `death`, and 4-directional walk cycles (`walk_down`, `walk_up`, `walk_right`, `walk_left`) generated deterministically in ~50 ms without inventing a single off-palette pixel.
-- **Native Aseprite export** — writes indexed `.aseprite` files (index 0 = transparency) with animation tags & frame durations, plus `_sheet.png`, `.json` atlas, and nearest-neighbor previews.
+- **0%-morphing procedural animations** — `idle`, `walk`, `hit`, `death`, 4-directional walk cycles (`walk_down`, `walk_up`, `walk_right`, `walk_left`), and 4-directional combat animations (`attack_*` / `cast_*`) generated deterministically in ~50 ms without inventing a single off-palette pixel.
+- **Modular Weapon Sockets (`pixelgen equip`)** — generate characters unarmed and weapons separately (`--archetype weapon_prop`), then snap any weapon onto detected hand sockets across all 4 directions with automatic front/back Z-order, zero-mixel integer transforms, and exported JSON socket coordinates.
+- **Playable HTML5 Sandbox (`pixelgen play`)** — bundles any exported spritesheet + JSON atlas into a zero-dependency standalone `*_sandbox.html` so you can immediately walk (`WASD`) and attack/cast (`Space` / click) in your browser.
+- **Native Aseprite export** — writes indexed `.aseprite` files (index 0 = transparency) with animation tags & frame durations, plus `_sheet.png`, `.json` atlas (with `sockets`), and nearest-neighbor previews.
 
 ---
 
@@ -96,18 +98,25 @@ uv run pixelgen batch bestiary.example.yaml
 uv run pixelgen walk-rig output/viking/viking_raw.png --name viking_3c --palette downwell_3 --palette-mode strict --dither --animations idle,walk,hit,death
 
 # 5. 4-directional walk cycle (walk_down / walk_up / walk_right / walk_left)
-#    Add --use-3d for experimental Hunyuan3D-2.0 -> 3D Depth + Cross-View Self-Attention side profiles
+#    Add --use-3d for Hunyuan3D-2.0 -> 3D Depth + Cross-View Self-Attention (--3d-mode depth|zero123)
 uv run pixelgen walk-4dir output/viking/viking_raw.png "armored viking warrior" --name viking_4dir --size 64 --candidates 3 --use-3d
+
+# 6. Generate a standalone weapon prop & equip it with 4-dir combat animations (0 GPU for equip!)
+uv run pixelgen generate "glowing holy silver broadsword" --name holy_sword --archetype weapon_prop --size 32
+uv run pixelgen equip output/paladin_4dir output/holy_sword/holy_sword_sheet.png --name paladin_combat --combat slash
+
+# 7. Launch a standalone playable WASD + Space/Click HTML5 sandbox for any exported character
+uv run pixelgen play output/paladin_combat --open
 ```
 
 ---
 
 ## Current R&D Focus
 
-This project is actively developed in the open (and documented as a devlog series). Current work in progress:
-- **Multi-view 3D consistency (`--use-3d`)**: using Hunyuan3D-2.0 meshes + pure-Python orthographic depth rendering (`src/pixelgen/mesh3d.py`) + Cross-View Self-Attention inpainting to solve 2D diffusion's profile blindspots (e.g. horned helmets rotating properly in side view).
-- **Side-profile limb rigging**: isolating leg kinematics from hanging capes and weapons at ankle height.
-- **Next up**: textured 3D multi-view projection, props & tileset pipelines, and automated game-engine import validation.
+This project is actively developed in the open (and documented as a devlog series). Recently shipped & next up:
+- **Multi-view 3D consistency (`--use-3d --3d-mode depth|zero123`)**: Hunyuan3D-2.0 meshes + pure-Python orthographic depth rendering (`src/pixelgen/mesh3d.py`) + Cross-View Self-Attention + per-band Oklab color-locking (Head / Torso / Legs) to prevent palette drift across turnarounds.
+- **Modular Weapon Sockets & 4-Dir Combat (`pixelgen equip --combat slash|cast`)**: zero-mixel 90° weapon swings, tapered pixel crescent smears, and staff magic bursts sampled strictly from the weapon's own pixels.
+- **Next up**: seamless autotiling pixel tilesets (3×3 bitmask Wang/Blob tiles) and direct Godot / Unity importer scripts.
 
 ---
 
@@ -121,8 +130,10 @@ PixelArtGenerator/
 ├── src/pixelgen/
 │   ├── aseprite/             # Headless Aseprite CLI wrapper + Lua packing script
 │   ├── comfy/                # ComfyUI launcher, HTTP client, workflow builders & 2D templates
-│   ├── sanitizer/            # Virtual grid detector, Oklab 3-mode palette engine, procedural animator
+│   ├── sanitizer/            # Virtual grid detector, Oklab 3-mode palette engine, walk/combat animators, sockets
 │   ├── mesh3d.py             # Pure-Python (trimesh + NumPy) orthographic 3D contour & depth renderer
+│   ├── zero123.py            # Optional local Zero123++ v1.2 multi-view synthesis bridge
+│   ├── sandbox.py            # Standalone zero-dependency HTML5 WASD + combat preview generator
 │   ├── runner.py             # Unified PipelineRunner shared by CLI and batch manifests
 │   ├── batch.py              # YAML batch manifest loader & runner
 │   └── cli.py                # Command-line interface

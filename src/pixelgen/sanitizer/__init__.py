@@ -16,6 +16,7 @@ from .color import (
     resolve_palette,
     srgb_to_oklab,
 )
+from .combat import animate_combat_4dir
 from .engine import sanitize_frames, sanitize_spritesheet, slice_spritesheet
 from .sockets import (
     HandSocket,
@@ -26,6 +27,7 @@ from .sockets import (
 
 __all__ = [
     "HandSocket",
+    "animate_combat_4dir",
     "animate_death",
     "animate_hit",
     "animate_idle",

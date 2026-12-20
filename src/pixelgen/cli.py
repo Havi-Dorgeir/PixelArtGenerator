@@ -162,14 +162,26 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--out-dir", type=Path, default=None)
     _add_palette_flags(gen)
 
-    # --- equip (offline 0-GPU modular weapon socket compositor) ---
+    # --- equip (offline 0-GPU modular weapon socket compositor + optional combat animations) ---
     eq = sub.add_parser("equip", help="Attach a standalone weapon sprite to any character spritesheet via hand sockets (0 GPU)")
     eq.add_argument("character", type=Path, help="Character export directory (containing _sheet.png & .json) or _sheet.png path")
     eq.add_argument("weapon", type=Path, help="Standalone sanitized weapon PNG (e.g. from --archetype weapon_prop)")
     eq.add_argument("--name", required=True)
     eq.add_argument("--scale", type=float, default=1.0, help="Nearest-neighbor weapon scale multiplier (default: 1.0)")
+    eq.add_argument(
+        "--combat",
+        choices=("none", "slash", "cast"),
+        default="none",
+        help="Also generate 4-dir combat animations: 'slash' (melee arc smear) or 'cast' (magic staff burst)",
+    )
     eq.add_argument("--match-palette", action="store_true", help="Quantize weapon pixels into the character's exact palette")
     eq.add_argument("--out-dir", type=Path, default=None)
+
+    # --- play (generate self-contained HTML5 WASD + Combat sandbox) ---
+    pl = sub.add_parser("play", help="Generate a self-contained HTML5 WASD + Space combat sandbox for any exported asset")
+    pl.add_argument("asset_dir", type=Path, help="Exported character directory containing *_sheet.png and *.json")
+    pl.add_argument("--out", type=Path, default=None, help="Optional output .html path")
+    pl.add_argument("--open", dest="open_browser", action="store_true", help="Open sandbox.html in default browser")
 
     # --- sanitize (offline deterministic re-sanitization) ---
     san = sub.add_parser("sanitize", help="Re-sanitize an existing raw PNG sheet offline")
@@ -336,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "equip":
         import json as _json
         import numpy as _np
-        from pixelgen.sanitizer import composite_weapon_on_frames, detect_hand_sockets
+        from pixelgen.sanitizer import animate_combat_4dir, composite_weapon_on_frames, detect_hand_sockets
 
         char_in: Path = args.character.resolve()
         if char_in.is_dir():
@@ -395,25 +407,57 @@ def main(argv: list[str] | None = None) -> int:
             weapon_scale=args.scale,
         )
 
-        # Build unified indexed palette hex list from composited frames
+        # Optionally append 4-directional combat animations (attack_* or cast_*) using neutral stance frames
+        all_frames = list(composited)
+        all_tags = list(tags)
+        if args.combat != "none":
+            base_views: dict[str, Image.Image] = {}
+            for t in tags:
+                lname = t.name.lower()
+                # Use frame 1 (neutral stance) when tag has >=2 frames, else from_frame
+                mid_idx = min(t.to_frame, t.from_frame + (1 if (t.to_frame - t.from_frame) >= 1 else 0))
+                if "up" in lname or "back" in lname:
+                    base_views["up"] = char_frames[mid_idx]
+                elif "left" in lname:
+                    base_views["left"] = char_frames[mid_idx]
+                elif "right" in lname or "side" in lname:
+                    base_views["right"] = char_frames[mid_idx]
+                else:
+                    base_views["down"] = char_frames[mid_idx]
+            if not base_views:
+                base_views["down"] = char_frames[0]
+
+            combat_frames, combat_tags = animate_combat_4dir(
+                base_views,
+                weapon_img,
+                combat_style=args.combat,
+                palette_rgb=char_pal_rgb if args.match_palette else None,
+                weapon_scale=args.scale,
+                start_frame=len(all_frames),
+            )
+            all_frames.extend(combat_frames)
+            all_tags.extend(combat_tags)
+
+        # Build unified indexed palette hex list from all exported frames
         all_rgb = _np.concatenate(
-            [_np.asarray(f, dtype=_np.uint8)[_np.asarray(f)[..., 3] >= 128, :3] for f in composited],
+            [_np.asarray(f, dtype=_np.uint8)[_np.asarray(f)[..., 3] >= 128, :3] for f in all_frames],
             axis=0,
         )
         uniq_rgb = _np.unique(all_rgb, axis=0)
         pal_hex = [f"#{int(r):02x}{int(g):02x}{int(b):02x}" for r, g, b in uniq_rgb]
 
-        preview_cols = 4 if n_frames >= 8 and n_frames % 4 == 0 else None
+        total_n = len(all_frames)
+        preview_cols = 4 if total_n >= 8 and total_n % 4 == 0 else None
         spec = SpriteSpec(
             name=args.name,
-            frame_count=n_frames,
-            grid_cols=preview_cols or n_frames,
-            grid_rows=(n_frames // preview_cols) if preview_cols else 1,
-            animations=tags,
+            frame_count=total_n,
+            grid_cols=preview_cols or total_n,
+            grid_rows=(total_n // preview_cols) if preview_cols else 1,
+            animations=all_tags,
             sanitizer=SanitizerConfig(target_width=fw, target_height=fh),
         )
         res = export_to_aseprite(
-            composited,
+            all_frames,
             pal_hex,
             spec,
             cfg,
@@ -428,6 +472,16 @@ def main(argv: list[str] | None = None) -> int:
             res.atlas_json_path.write_text(_json.dumps(atlas_out, indent=2), encoding="utf-8")
         _print_result(res)
         print(f"Sockets exported:  {len(sockets)} frames written into {res.atlas_json_path.name}")
+        return 0
+
+    if args.command == "play":
+        import webbrowser
+        from pixelgen.sandbox import build_playable_sandbox_html
+
+        html_path = build_playable_sandbox_html(args.asset_dir, out_html=args.out)
+        print(f"Playable Sandbox:  {html_path}")
+        if args.open_browser:
+            webbrowser.open(html_path.as_uri())
         return 0
 
     if args.command == "sanitize":
