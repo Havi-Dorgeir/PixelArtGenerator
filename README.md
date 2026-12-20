@@ -107,8 +107,11 @@ uv run pixelgen img2img concept_art.jpg "medieval plate knight with heraldic shi
 uv run pixelgen generate "glowing holy silver broadsword" --name holy_sword --archetype weapon_prop --size 32
 uv run pixelgen equip output/paladin_8dir output/holy_sword/holy_sword_sheet.png --name paladin_8dir_combat --combat slash
 
-# 8. Launch a standalone playable 8-dir WASD + Space/Click HTML5 sandbox for any exported character
-uv run pixelgen play output/paladin_8dir_combat --open
+# 8. Generate a seamless 3x3 RPG autotile tileset (base + overlay)
+uv run pixelgen tileset "flat top-down dark blue-slate cobblestone pavement" --overlay "flat top-down dark midnight pine moss" --name gothic_courtyard --style gothic_night --tile-size 32
+
+# 9. Launch a standalone playable 8-dir WASD + Space/Click HTML5 sandbox on your live tileset
+uv run pixelgen play output/paladin_8dir_combat --tileset output/gothic_courtyard --open
 ```
 
 ---

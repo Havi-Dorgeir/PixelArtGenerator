@@ -680,3 +680,48 @@ def test_img2img_workflow_builder_and_lock_shape() -> None:
     assert wf_locked["9"]["inputs"]["denoise"] == 0.68
     assert wf_locked["8"]["class_type"] == "ControlNetApplyAdvanced"
     assert wf_locked["9"]["inputs"]["positive"] == ["8", 0]
+
+
+def test_seamless_tileset_autotile_and_sandbox_floor(tmp_path: Path) -> None:
+    from pixelgen.sandbox import build_playable_sandbox_html
+    from pixelgen.sanitizer import (
+        build_autotile_tileset,
+        build_seam_cross_mask,
+        half_offset_wrap,
+        render_tileset_demo_map,
+    )
+
+    # 1. half_offset_wrap must be its own exact inverse on even dimensions
+    src = Image.new("RGB", (64, 64), (40, 50, 70))
+    ImageDraw.Draw(src).rectangle([0, 0, 15, 15], fill=(120, 180, 90))
+    wrapped = half_offset_wrap(src)
+    restored = half_offset_wrap(wrapped)
+    assert np.array_equal(np.asarray(src), np.asarray(restored))
+
+    # 2. Cross mask must cover center (255) and keep corners frozen (0)
+    mask = np.asarray(build_seam_cross_mask(64, band_ratio=0.25).convert("L"))
+    assert mask[32, 32] == 255 and mask[0, 0] == 0 and mask[63, 63] == 0
+
+    # 3. 4x4 autotile sheet must enforce exact size, opaque alpha, and strict indexed palette
+    base = Image.new("RGB", (128, 128), (65, 58, 72))
+    over = Image.new("RGB", (128, 128), (58, 130, 62))
+    sheet, pal_hex, meta = build_autotile_tileset(base, over, tile_size=32)
+    assert sheet.size == (128, 128)
+    assert meta["tile_size"] == 32 and len(meta["tiles"]) == 16
+    s_arr = np.asarray(sheet)
+    assert int(s_arr[..., 3].min()) == 255, "Tileset must have zero transparent pixels"
+    assert len(np.unique(s_arr[..., :3].reshape(-1, 3), axis=0)) <= len(pal_hex)
+
+    demo = render_tileset_demo_map(sheet, tile_size=32, scale=2)
+    assert demo.size == (8 * 32 * 2, 6 * 32 * 2)
+
+    # 4. Sandbox HTML must embed tileset when tileset_dir is provided
+    tdir = tmp_path / "ts"
+    tdir.mkdir()
+    sheet.save(tdir / "demo_tileset.png")
+    cdir = tmp_path / "hero"
+    cdir.mkdir()
+    Image.new("RGBA", (64 * 4, 64), (80, 120, 200, 255)).save(cdir / "hero_sheet.png")
+    html_p = build_playable_sandbox_html(cdir, tileset_dir=tdir)
+    txt = html_p.read_text(encoding="utf-8")
+    assert "const hasTileset = true;" in txt and "MAP_LAYOUT" in txt

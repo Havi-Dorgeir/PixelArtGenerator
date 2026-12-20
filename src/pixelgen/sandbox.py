@@ -11,10 +11,12 @@ from PIL import Image
 def build_playable_sandbox_html(
     asset_dir: Path,
     out_html: Path | None = None,
+    tileset_dir: Path | None = None,
 ) -> Path:
     """Generate a self-contained `sandbox.html` with embedded spritesheet & JSON atlas.
 
-    Supports WASD/Arrows for 4-directional walking and Space/Click for combat (`attack_*` / `cast_*`).
+    Supports WASD/Arrows for 4/8-directional walking, Space/Click for combat (`attack_*` / `cast_*`),
+    and an optional embedded seamless 3x3 autotile floor (`tileset_dir`).
     """
     asset_dir = asset_dir.resolve()
     sheets = sorted(asset_dir.glob("*_sheet.png"))
@@ -55,7 +57,20 @@ def build_playable_sandbox_html(
     title = sheet_path.stem.replace("_sheet", "")
     html_path = out_html or (asset_dir / f"{title}_sandbox.html")
 
-    meta_json = json.dumps({"title": title, "fw": fw, "fh": fh, "feetOffset": feet_offset_px, "tags": tags})
+    tileset_b64 = ""
+    tile_sz = 32
+    if tileset_dir is not None:
+        tdir = tileset_dir.resolve()
+        t_pngs = sorted(tdir.glob("*_tileset.png")) if tdir.is_dir() else ([tdir] if tdir.is_file() else [])
+        if t_pngs:
+            t_path = t_pngs[0]
+            tileset_b64 = base64.b64encode(t_path.read_bytes()).decode("ascii")
+            t_im = Image.open(t_path)
+            tile_sz = max(8, t_im.width // 4)
+
+    meta_json = json.dumps(
+        {"title": title, "fw": fw, "fh": fh, "feetOffset": feet_offset_px, "tileSize": tile_sz, "tags": tags}
+    )
     html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -105,6 +120,20 @@ def build_playable_sandbox_html(
 const META = {meta_json};
 const img = new Image();
 img.src = "data:image/png;base64,{sheet_b64}";
+const tileImg = new Image();
+const hasTileset = {str(bool(tileset_b64)).lower()};
+if (hasTileset) tileImg.src = "data:image/png;base64,{tileset_b64}";
+// 12x8 autotile arena layout using our 4x4 RPG tileset indices [row, col]
+const MAP_LAYOUT = [
+  [[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3]],
+  [[1,3],[0,0],[0,1],[0,1],[0,1],[0,2],[0,3],[0,3],[3,3],[0,3],[1,3],[0,3]],
+  [[0,3],[1,0],[1,1],[2,3],[1,1],[1,2],[1,3],[0,3],[0,3],[1,3],[0,3],[1,3]],
+  [[1,3],[1,0],[2,3],[1,1],[2,3],[1,2],[0,3],[0,0],[0,1],[0,1],[0,2],[0,3]],
+  [[0,3],[2,0],[2,1],[2,1],[2,1],[2,2],[1,3],[1,0],[1,1],[2,3],[1,2],[1,3]],
+  [[1,3],[0,3],[3,0],[3,0],[3,0],[0,3],[0,3],[2,0],[2,1],[2,1],[2,2],[0,3]],
+  [[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3]],
+  [[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3],[1,3],[0,3]],
+];
 
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
@@ -203,16 +232,28 @@ function loop(now) {{
     frameNum = activeTag.from + Math.min(atkFrame, count - 1);
   }}
 
-  // Draw subtle pixel-art dungeon tile floor
-  ctx.fillStyle = "#191520";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = "#241e2e";
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx < canvas.width; gx += 32) {{
-    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
-  }}
-  for (let gy = 0; gy < canvas.height; gy += 32) {{
-    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+  // Draw seamless 3x3 autotile RPG floor (if embedded) or subtle dungeon tile grid
+  if (hasTileset && tileImg.complete) {{
+    ctx.imageSmoothingEnabled = false;
+    const ts = META.tileSize;
+    const drawTile = 64;
+    for (let r = 0; r < MAP_LAYOUT.length; r++) {{
+      for (let c = 0; c < MAP_LAYOUT[r].length; c++) {{
+        const [tr, tc] = MAP_LAYOUT[r][c];
+        ctx.drawImage(tileImg, tc * ts, tr * ts, ts, ts, c * drawTile, r * drawTile, drawTile, drawTile);
+      }}
+    }}
+  }} else {{
+    ctx.fillStyle = "#191520";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#241e2e";
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx < canvas.width; gx += 32) {{
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+    }}
+    for (let gy = 0; gy < canvas.height; gy += 32) {{
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
+    }}
   }}
 
   // Ground contact shadow placed strictly under the soles (feetOffset), never between legs

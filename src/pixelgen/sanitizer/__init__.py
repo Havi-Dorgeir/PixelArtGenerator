@@ -25,6 +25,13 @@ from .sockets import (
     detect_hand_sockets,
     detect_weapon_grip,
 )
+from .tileset import (
+    build_autotile_tileset,
+    build_seam_cross_mask,
+    half_offset_wrap,
+    render_tileset_demo_map,
+    sanitize_tile_to_grid,
+)
 
 __all__ = [
     "HandSocket",
@@ -37,15 +44,20 @@ __all__ = [
     "animate_walk_cycle_4f",
     "animate_walk_side",
     "build_animation_suite",
+    "build_autotile_tileset",
+    "build_seam_cross_mask",
     "composite_weapon_on_frames",
     "detect_hand_sockets",
     "detect_weapon_grip",
     "extract_adaptive_palette",
+    "half_offset_wrap",
     "load_palette",
     "quantize_to_palette",
+    "render_tileset_demo_map",
     "resolve_palette",
     "sanitize_frames",
     "sanitize_spritesheet",
+    "sanitize_tile_to_grid",
     "slice_spritesheet",
     "srgb_to_oklab",
 ]

@@ -202,9 +202,22 @@ def main(argv: list[str] | None = None) -> int:
     eq.add_argument("--match-palette", action="store_true", help="Quantize weapon pixels into the character's exact palette")
     eq.add_argument("--out-dir", type=Path, default=None)
 
+    # --- tileset (seamless pixel-art 3x3 autotile sheet generator) ---
+    ts = sub.add_parser("tileset", help="Generate a seamless pixel-art 4x4 (3x3 autotile) RPG tileset")
+    ts.add_argument("base_prompt", help="Base ground texture prompt (e.g. 'dark dungeon stone floor')")
+    ts.add_argument("--overlay", default=None, help="Optional second surface for 3x3 transitions (e.g. 'mossy green grass')")
+    ts.add_argument("--name", required=True)
+    ts.add_argument("--style", default="snes_topdown")
+    ts.add_argument("--tile-size", type=int, default=32, help="Single tile size in pixels (16 or 32, default: 32)")
+    ts.add_argument("--seed", type=int, default=42)
+    ts.add_argument("--steps", type=int, default=None)
+    ts.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(ts)
+
     # --- play (generate self-contained HTML5 WASD + Combat sandbox) ---
     pl = sub.add_parser("play", help="Generate a self-contained HTML5 WASD + Space combat sandbox for any exported asset")
     pl.add_argument("asset_dir", type=Path, help="Exported character directory containing *_sheet.png and *.json")
+    pl.add_argument("--tileset", type=Path, default=None, help="Optional exported tileset directory to render as the live RPG floor")
     pl.add_argument("--out", type=Path, default=None, help="Optional output .html path")
     pl.add_argument("--open", dest="open_browser", action="store_true", help="Open sandbox.html in default browser")
 
@@ -529,11 +542,87 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Sockets exported:  {len(sockets)} frames written into {res.atlas_json_path.name}")
         return 0
 
+    if args.command == "tileset":
+        import json as _json
+        from pixelgen.comfy import build_sdxl_seam_inpaint_workflow, build_sdxl_seamless_tile_workflow
+        from pixelgen.sanitizer import (
+            build_autotile_tileset,
+            build_seam_cross_mask,
+            half_offset_wrap,
+            render_tileset_demo_map,
+        )
+
+        style = load_style_preset(args.style)
+        pal_spec = _parse_palette_args(args) or PaletteSpec(mode=PaletteMode.AUTO, max_colors=24)
+        target_dir = (args.out_dir or (cfg.output_dir / args.name)).resolve()
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        def _gen_seamless(client, prompt_txt: str, label: str, seed_val: int) -> Image.Image:
+            raw_p = target_dir / f"{label}_seamless_raw.png"
+            if raw_p.is_file():
+                print(f"Reusing cached seamless tile '{label}': {raw_p}")
+                return Image.open(raw_p).convert("RGB")
+            print(f"Generating '{label}' base texture (seed={seed_val})...")
+            wf1 = build_sdxl_seamless_tile_workflow(
+                prompt=prompt_txt,
+                style_preset=style,
+                seed=seed_val,
+                steps=args.steps,
+                filename_prefix=f"pixelgen_tile_{args.name}_{label}",
+            )
+            init_im = client.run_workflow(wf1)[0].convert("RGB")
+            wrapped = half_offset_wrap(init_im)
+            wrap_p = target_dir / f"{label}_wrapped.png"
+            mask_p = target_dir / f"{label}_cross_mask.png"
+            wrapped.save(wrap_p, format="PNG")
+            build_seam_cross_mask(wrapped.width, band_ratio=0.24).save(mask_p, format="PNG")
+            print(f"Healing seamless cross-seam for '{label}'...")
+            wf2 = build_sdxl_seam_inpaint_workflow(
+                prompt=prompt_txt,
+                wrapped_image_name=client.upload_image(wrap_p),
+                cross_mask_name=client.upload_image(mask_p),
+                style_preset=style,
+                seed=seed_val + 13,
+                steps=args.steps,
+                filename_prefix=f"pixelgen_tile_{args.name}_{label}_healed",
+            )
+            healed = client.run_workflow(wf2)[0].convert("RGB")
+            seamless = half_offset_wrap(healed)
+            seamless.save(raw_p, format="PNG")
+            return seamless
+
+        with ensure_comfy_running(cfg) as client:
+            base_im = _gen_seamless(client, args.base_prompt, "base", args.seed)
+            over_im = (
+                _gen_seamless(client, args.overlay, "overlay", args.seed + 100)
+                if args.overlay
+                else None
+            )
+
+        sheet, _pal_hex, meta = build_autotile_tileset(
+            base_im, over_im, tile_size=args.tile_size, palette_spec=pal_spec
+        )
+        sheet_p = target_dir / f"{args.name}_tileset.png"
+        json_p = target_dir / f"{args.name}_tileset.json"
+        prev_p = target_dir / f"{args.name}_tileset_preview_4x.png"
+        demo_p = target_dir / f"{args.name}_demo_map_3x.png"
+
+        sheet.save(sheet_p, format="PNG")
+        sheet.resize((sheet.width * 4, sheet.height * 4), Image.Resampling.NEAREST).save(prev_p, format="PNG")
+        render_tileset_demo_map(sheet, args.tile_size, scale=3).save(demo_p, format="PNG")
+        json_p.write_text(_json.dumps(meta, indent=2), encoding="utf-8")
+
+        print(f"Exported Tileset:  {sheet_p}")
+        print(f"Exported Atlas:    {json_p}")
+        print(f"Tileset Preview:   {prev_p}")
+        print(f"Demo Map (8x6):    {demo_p}")
+        return 0
+
     if args.command == "play":
         import webbrowser
         from pixelgen.sandbox import build_playable_sandbox_html
 
-        html_path = build_playable_sandbox_html(args.asset_dir, out_html=args.out)
+        html_path = build_playable_sandbox_html(args.asset_dir, out_html=args.out, tileset_dir=args.tileset)
         print(f"Playable Sandbox:  {html_path}")
         if args.open_browser:
             webbrowser.open(html_path.as_uri())

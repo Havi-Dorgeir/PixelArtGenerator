@@ -661,3 +661,113 @@ def build_sdxl_img2img_workflow(
         "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
     }
     return workflow
+
+
+def build_sdxl_seamless_tile_workflow(
+    prompt: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    seed: int = 42,
+    steps: int | None = None,
+    cfg: float | None = None,
+    filename_prefix: str = "pixelgen_tile",
+) -> dict:
+    """Generate a flat orthographic top-down game texture tile (full-bleed, zero borders/objects)."""
+    style = style_preset or load_style_preset(style_name)
+    positive = (
+        f"{style.prompt_prefix}seamless repeatable top-down 2d rpg ground texture tile of {prompt}, "
+        f"flat orthographic overhead view, edge-to-edge full frame texture, uniform lighting, "
+        f"crisp 16-bit pixel art clusters, {style.prompt_suffix}"
+    )
+    negative = (
+        f"character, person, sprite, isolated object, white background, border, frame, grid lines, "
+        f"window, arch, doorway, door, building, tower, facade, stairs, "
+        f"perspective, horizon, sky, shadows from one side, text, vignette, blurry, 3d render, {style.negative_prompt}"
+    )
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["5"] = {
+        "class_type": "EmptyLatentImage",
+        "inputs": {"width": 768, "height": 768, "batch_size": 1},
+    }
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": ["3", 0],
+            "negative": ["4", 0],
+            "latent_image": ["5", 0],
+            "seed": seed,
+            "steps": steps or 18,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": 1.0,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow
+
+
+def build_sdxl_seam_inpaint_workflow(
+    prompt: str,
+    wrapped_image_name: str,
+    cross_mask_name: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    seed: int = 42,
+    steps: int | None = None,
+    cfg: float | None = None,
+    denoise: float = 0.78,
+    filename_prefix: str = "pixelgen_tile_seamless",
+) -> dict:
+    """Heal the central cross seam of a half-offset wrapped texture so outer borders become 100% seamless."""
+    style = style_preset or load_style_preset(style_name)
+    positive = (
+        f"{style.prompt_prefix}seamless repeatable top-down 2d rpg ground texture of {prompt}, "
+        f"flat orthographic overhead view, continuous matching pattern, crisp 16-bit pixel art, {style.prompt_suffix}"
+    )
+    negative = (
+        f"seam, line, cross, border, grid, character, object, white background, blurry, {style.negative_prompt}"
+    )
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["20"] = {"class_type": "LoadImage", "inputs": {"image": wrapped_image_name}}
+    workflow["21"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["20", 0], "vae": vae_ref}}
+    workflow["22"] = {"class_type": "LoadImage", "inputs": {"image": cross_mask_name}}
+    workflow["23"] = {"class_type": "ImageToMask", "inputs": {"image": ["22", 0], "channel": "red"}}
+    workflow["24"] = {
+        "class_type": "SetLatentNoiseMask",
+        "inputs": {"samples": ["21", 0], "mask": ["23", 0]},
+    }
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": ["3", 0],
+            "negative": ["4", 0],
+            "latent_image": ["24", 0],
+            "seed": seed,
+            "steps": steps or 18,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": denoise,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow
