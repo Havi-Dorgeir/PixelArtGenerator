@@ -124,14 +124,18 @@ function triggerAttack() {{
 }}
 
 window.addEventListener("keydown", e => {{
-  const k = e.key.toLowerCase();
-  keys[k] = true;
-  if (k === " ") {{ e.preventDefault(); triggerAttack(); }}
-  if (k === "1") zoom = 3;
-  if (k === "2") zoom = 4;
-  if (k === "3") zoom = 6;
+  const c = e.code;
+  keys[c] = true;
+  if (c === "Space" || c === "ArrowUp" || c === "ArrowDown" || c === "ArrowLeft" || c === "ArrowRight") {{
+    e.preventDefault();
+  }}
+  if (c === "Space") triggerAttack();
+  if (c === "Digit1" || c === "Numpad1") zoom = 3;
+  if (c === "Digit2" || c === "Numpad2") zoom = 4;
+  if (c === "Digit3" || c === "Numpad3") zoom = 6;
 }});
-window.addEventListener("keyup", e => {{ keys[e.key.toLowerCase()] = false; }});
+window.addEventListener("keyup", e => {{ keys[e.code] = false; }});
+window.addEventListener("blur", () => {{ keys = {{}}; }});
 canvas.addEventListener("mousedown", () => triggerAttack());
 
 let last = performance.now();
@@ -140,10 +144,10 @@ function loop(now) {{
   last = now;
 
   let vx = 0, vy = 0;
-  if (keys["w"] || keys["arrowup"]) vy -= 1;
-  if (keys["s"] || keys["arrowdown"]) vy += 1;
-  if (keys["a"] || keys["arrowleft"]) vx -= 1;
-  if (keys["d"] || keys["arrowright"]) vx += 1;
+  if (keys["KeyW"] || keys["ArrowUp"]) vy -= 1;
+  if (keys["KeyS"] || keys["ArrowDown"]) vy += 1;
+  if (keys["KeyA"] || keys["ArrowLeft"]) vx -= 1;
+  if (keys["KeyD"] || keys["ArrowRight"]) vx += 1;
 
   if (!attacking && (vx !== 0 || vy !== 0)) {{
     const len = Math.hypot(vx, vy);
