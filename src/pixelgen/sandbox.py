@@ -181,8 +181,9 @@ function loop(now) {{
     }} else {{
       dir = vy > 0 ? "down" : "up";
     }}
+    const walkStepSec = META.fh >= 84 ? 0.165 : 0.14;
     walkTimer += dt;
-    if (walkTimer >= 0.14) {{ walkTimer = 0; walkIdx = (walkIdx + 1) % 4; }}
+    if (walkTimer >= walkStepSec) {{ walkTimer = 0; walkIdx = (walkIdx + 1) % 4; }}
   }} else if (!attacking) {{
     walkIdx = 1; // neutral frame
   }}

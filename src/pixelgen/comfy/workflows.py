@@ -196,13 +196,16 @@ def build_sdxl_ipadapter_view_workflow(
     style = style_preset or load_style_preset(style_name)
 
     if view == "up":
+        has_cape = any(k in prompt.lower() for k in ("cloak", "cape", "robe", "mantle"))
+        back_garment = "full back of cloak and cape, " if has_cape else "back of shoulders and armor, no cape, "
+        cape_neg = "" if has_cape else "cape, cloak, mantle, "
         view_pos = (
             "BACK VIEW, REAR VIEW, SEEN FROM BEHIND, facing completely away from camera, "
             "back of head fully covered with hair or helmet, back of identical helmet and headgear, "
-            "full back of cloak and cape, back of armor, heels of boots, isolated on pure solid white background"
+            f"{back_garment}back of armor, heels of boots, isolated on pure solid white background"
         )
         view_neg = (
-            "front view, face, eyes, mouth, nose, beard, mustache, chest, looking at camera, portrait, "
+            f"{cape_neg}front view, face, eyes, mouth, nose, beard, mustache, chest, looking at camera, portrait, "
             "bald, bald spot, tonsure, shiny scalp, white highlight on head, "
             "sticker, white border, white outline, grey background, gray background, drop shadow, cast shadow, floor shadow"
         )

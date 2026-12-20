@@ -182,6 +182,22 @@ def animate_walk_side(
     if not np.any(leg_mask):
         return [base_sprite.copy() for _ in range(n_frames)]
 
+    # Expand leg_mask into connected boot toes in the lower ankle/foot zone (bottom 45% of leg_span)
+    # so wide-stance boot toes extending outside the helmet width NEVER detach and stay glued to the ground,
+    # while disconnected hanging weapons stay safely isolated in upper_mask!
+    from collections import deque as _deque
+
+    boot_zone_y = leg_split_y + int(round((y1 - leg_split_y) * 0.55))
+    foot_cand = raw_lower & (yy >= boot_zone_y)
+    q = _deque(zip(*np.nonzero(leg_mask & foot_cand)))
+    while q:
+        cy, cx = q.popleft()
+        for ny in range(max(boot_zone_y, cy - 1), min(h, cy + 2)):
+            for nx in range(max(0, cx - 1), min(w, cx + 2)):
+                if foot_cand[ny, nx] and not leg_mask[ny, nx]:
+                    leg_mask[ny, nx] = True
+                    q.append((ny, nx))
+
     # Keep a 2px vertical hip/cloak overlap in upper_mask so legs emerge naturally from
     # underneath the tunic/cloak instead of tearing open a horizontal gap on stepping frames!
     hip_overlap = min(2, max(1, (y1 - leg_split_y) // 4))
@@ -251,8 +267,12 @@ def animate_walk_side(
                     dx = int(round(sign * s)) if t >= thresh else 0
                 else:
                     dx = int(round(sign * s * eff_stride * t))
-                # Only lift the boot/lower-ankle (t>=0.65) so the upper cloak/thigh never tears upward
-                dy = dy_foot if t >= 0.65 else bob
+                # Smooth knee-to-boot vertical lift (t=0.50..1.0) so tall shins never snap-tear at the ankle
+                if t >= 0.50:
+                    lift_t = (t - 0.50) / 0.50
+                    dy = int(round(bob + (dy_foot - bob) * lift_t))
+                else:
+                    dy = bob
                 ny = y + dy
                 if not (0 <= ny < h):
                     continue
@@ -276,6 +296,18 @@ def animate_walk_side(
     return frames
 
 
+def _auto_walk_kinematics(sprite: Image.Image) -> tuple[int, int]:
+    """Scale (step_lift_px, stride_px) proportionally to sprite height so 96-160px heroes take full strides."""
+    arr = np.asarray(sprite.convert("RGBA"), dtype=np.uint8)
+    box = _bbox(arr)
+    sh = (box[1] - box[0]) if box is not None else sprite.height
+    if sh <= 68:
+        return 2, 3
+    step_lift = max(2, min(6, int(round(sh * 0.033))))
+    stride = max(3, min(10, int(round(sh * 0.056))))
+    return step_lift, stride
+
+
 def animate_walk_4dir(
     front_sprite: Image.Image,
     back_sprite: Image.Image,
@@ -283,22 +315,26 @@ def animate_walk_4dir(
     palette_rgb: np.ndarray | None = None,
     n_frames: int = 4,
     duration_ms: int = 150,
-    step_lift_px: int = 2,
-    stride_px: int = 2,
+    step_lift_px: int | None = None,
+    stride_px: int | None = None,
     body_bob_px: int = 1,
 ) -> tuple[list[Image.Image], list[AnimationTag]]:
     """Assemble a unified 4-directional walk spritesheet (walk_down, walk_up, walk_right, walk_left)."""
+    auto_lift, auto_stride = _auto_walk_kinematics(front_sprite)
+    lift = auto_lift if step_lift_px is None else step_lift_px
+    stride = auto_stride if stride_px is None else stride_px
+
     walk_down = animate_walk_cycle_4f(
-        front_sprite, step_lift_px=step_lift_px, body_bob_px=body_bob_px, n_frames=n_frames
+        front_sprite, step_lift_px=lift, body_bob_px=body_bob_px, n_frames=n_frames
     )
     walk_up = animate_walk_cycle_4f(
-        back_sprite, step_lift_px=step_lift_px, body_bob_px=body_bob_px, n_frames=n_frames
+        back_sprite, step_lift_px=lift, body_bob_px=body_bob_px, n_frames=n_frames
     )
     walk_right = animate_walk_side(
         right_sprite,
         palette_rgb=palette_rgb,
-        stride_px=stride_px,
-        step_lift_px=max(1, step_lift_px - 1),
+        stride_px=stride,
+        step_lift_px=max(1, lift - 1),
         body_bob_px=body_bob_px,
         n_frames=n_frames,
     )
@@ -321,30 +357,34 @@ def animate_walk_8dir(
     down_right_sprite: Image.Image,
     up_right_sprite: Image.Image,
     palette_rgb: np.ndarray | None = None,
-    step_lift_px: int = 2,
-    stride_px: int = 3,
+    step_lift_px: int | None = None,
+    stride_px: int | None = None,
     body_bob_px: int = 1,
     n_frames: int = 4,
     duration_ms: int = 150,
 ) -> tuple[list[Image.Image], list[AnimationTag]]:
     """Assemble a unified 8-directional walk spritesheet (4 cardinal + 4 diagonal 3/4 views)."""
+    auto_lift, auto_stride = _auto_walk_kinematics(front_sprite)
+    lift = auto_lift if step_lift_px is None else step_lift_px
+    stride = auto_stride if stride_px is None else stride_px
+
     cardinal_frames, cardinal_tags = animate_walk_4dir(
         front_sprite=front_sprite,
         back_sprite=back_sprite,
         right_sprite=right_sprite,
         palette_rgb=palette_rgb,
-        step_lift_px=step_lift_px,
-        stride_px=stride_px,
+        step_lift_px=lift,
+        stride_px=stride,
         body_bob_px=body_bob_px,
         n_frames=n_frames,
         duration_ms=duration_ms,
     )
-    diag_stride = max(2, stride_px - 1)
+    diag_stride = max(2, stride - 1)
     walk_dr = animate_walk_side(
         down_right_sprite,
         palette_rgb=palette_rgb,
         stride_px=diag_stride,
-        step_lift_px=max(1, step_lift_px - 1),
+        step_lift_px=max(1, lift - 1),
         body_bob_px=body_bob_px,
         n_frames=n_frames,
     )
@@ -353,7 +393,7 @@ def animate_walk_8dir(
         up_right_sprite,
         palette_rgb=palette_rgb,
         stride_px=diag_stride,
-        step_lift_px=max(1, step_lift_px - 1),
+        step_lift_px=max(1, lift - 1),
         body_bob_px=body_bob_px,
         n_frames=n_frames,
     )
