@@ -560,10 +560,11 @@ def remove_post_rembg_floor_shadow(rgba: np.ndarray) -> np.ndarray:
     opaque = out[..., 3] >= 128
 
     shadow_candidate = np.zeros((h, w), dtype=bool)
+    # Neutral light-gray floor shadow on white backgrounds (L >= 0.72 so mid-gray steel armor/boots are NEVER eaten!)
     shadow_candidate[band_top:y1, :] = (
         opaque[band_top:y1, :]
-        & (oklab[band_top:y1, :, 0] >= 0.46)
-        & (chroma[band_top:y1, :] < 0.075)
+        & (oklab[band_top:y1, :, 0] >= 0.72)
+        & (chroma[band_top:y1, :] < 0.045)
     )
     # Also catch pixel-art-xl lavender/violet ground drop-shadows strictly at ankle/sole height (bottom 16%)
     shadow_candidate[boot_top:y1, :] |= (
@@ -573,7 +574,7 @@ def remove_post_rembg_floor_shadow(rgba: np.ndarray) -> np.ndarray:
         & (oklab[boot_top:y1, :, 2] <= -0.035)
         & (chroma[boot_top:y1, :] < 0.15)
     )
-    # Darker violet-gray ground ovals strictly under soles (bottom 10%, L >= 0.36) — preserves black boots (L < 0.25)
+    # Darker violet-gray ground ovals strictly under soles (bottom 10%, L >= 0.36) — preserves black & steel boots
     shadow_candidate[sole_top:y1, :] |= (
         opaque[sole_top:y1, :]
         & (oklab[sole_top:y1, :, 0] >= 0.36)
@@ -701,13 +702,20 @@ def sanitize_frames(
             ]
             snapped_native = True
 
-    # 2. Border flood-fill (FLOOD) OR post-rembg floor-shadow plate cleanup (REMBG)
+    # Detect whether original raw input had a bright background (gates light-shadow & white-fringe cleanup)
+    has_bright_raw_bg = False
+    if raw_frames:
+        r0 = raw_frames[0]
+        corners = np.stack([r0[0, 0, :3], r0[0, -1, :3], r0[-1, 0, :3], r0[-1, -1, :3]], axis=0)
+        has_bright_raw_bg = float(np.median(srgb_to_oklab(corners)[:, 0])) >= 0.70
+
+    # 2. Border flood-fill (FLOOD) OR post-rembg floor-shadow plate cleanup (REMBG on bright bg only)
     if cfg.bg_remove and cfg.bg_mode == BgRemoveMode.FLOOD:
         cleaned_bg = [
             remove_background_border_flood(f, cfg.bg_tolerance, cfg.strip_floor_shadow)
             for f in working
         ]
-    elif cfg.bg_remove and cfg.bg_mode == BgRemoveMode.REMBG and cfg.strip_floor_shadow:
+    elif cfg.bg_remove and cfg.bg_mode == BgRemoveMode.REMBG and cfg.strip_floor_shadow and has_bright_raw_bg:
         cleaned_bg = [remove_post_rembg_floor_shadow(f) for f in working]
     else:
         cleaned_bg = working
@@ -734,13 +742,6 @@ def sanitize_frames(
         )
     else:
         active_rgb, active_oklab = palette_rgb, palette_oklab
-
-    # Detect whether original raw input had a bright background (to gate white-fringe cleanup safely)
-    has_bright_raw_bg = False
-    if raw_frames:
-        r0 = raw_frames[0]
-        corners = np.stack([r0[0, 0, :3], r0[0, -1, :3], r0[-1, 0, :3], r0[-1, -1, :3]], axis=0)
-        has_bright_raw_bg = float(np.median(srgb_to_oklab(corners)[:, 0])) >= 0.70
 
     final_images: list[Image.Image] = []
     for frame in projected:
