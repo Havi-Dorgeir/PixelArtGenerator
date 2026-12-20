@@ -15,6 +15,7 @@ from pixelgen.comfy import (
     build_hunyuan3d_mesh_workflow,
     build_sdxl_depth_turnaround_workflow,
     build_sdxl_hero_workflow,
+    build_sdxl_img2img_workflow,
     build_sdxl_ipadapter_view_workflow,
     build_sdxl_pixel_refine_workflow,
     build_sdxl_pixel_sheet_workflow,
@@ -48,7 +49,8 @@ from pixelgen.sanitizer.engine import _bbox, remove_background_semantic
 
 class RecipeMode(StrEnum):
     HERO = "hero"              # 1x1 Hero -> composable procedural animations (idle/walk/hit/death)
-    HERO_4DIR = "hero_4dir"    # 1x1 Front -> IP-Adapter Back & Side -> 4-dir procedural walk
+    HERO_4DIR = "hero_4dir"    # 1x1 Front -> IP-Adapter Back & Side -> 4/8-dir procedural walk
+    IMG2IMG = "img2img"        # Existing image/sketch/sprite -> SDXL pixel-art-xl img2img -> sanitize (+ optional anims)
     ARCHETYPE = "archetype"    # 2x2 One-Pass mob (bat_flap, slime_bounce, boss_idle, etc.)
     STATIC = "static"          # 1x1 static prop / weapon / icon
     LOCAL_RIG = "local_rig"    # Procedural animations from an existing local PNG (0 GPU)
@@ -96,6 +98,8 @@ class AssetRecipe(BaseModel):
     bg_mode: BgRemoveMode = Field(default=BgRemoveMode.REMBG)
     seed: int = Field(default=42)
     steps: int | None = Field(default=None, ge=4, le=60)
+    denoise: float = Field(default=0.55, ge=0.10, le=1.0, description="Denoise strength for 'img2img' mode")
+    lock_shape: bool = Field(default=False, description="Lock input silhouette via Scribble ControlNet in 'img2img' mode")
     duration_ms: int = Field(default=150, ge=20, le=5000)
     side_view: bool = Field(default=False, description="Use side-profile pendulum walk for 'hero'/'local_rig'")
 
@@ -292,6 +296,87 @@ class PipelineRunner:
             raw_img = client.run_workflow(wf)[0].convert("RGBA")
             raw_img.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
             return self._export_procedural_hero(raw_img, recipe, san_cfg, target_dir)
+
+        if recipe.mode == RecipeMode.IMG2IMG:
+            if not recipe.input_path or not recipe.input_path.is_file():
+                raise FileNotFoundError(f"img2img mode requires an existing input_path (got {recipe.input_path})")
+            src_img = Image.open(recipe.input_path).convert("RGBA")
+            src_arr = np.asarray(src_img, dtype=np.uint8)
+            # If input is an opaque photo/concept-art on a non-white background (e.g. dark studio / floor),
+            # strip background first via rembg so SDXL pixelizes ONLY the subject on a clean pure-white canvas!
+            corners = np.stack([src_arr[0, 0, :3], src_arr[0, -1, :3], src_arr[-1, 0, :3], src_arr[-1, -1, :3]], axis=0)
+            has_alpha = float(np.mean(src_arr[..., 3] < 128)) > 0.05
+            is_white_bg = float(np.min(np.median(corners, axis=0))) >= 235.0
+            if not has_alpha and not is_white_bg:
+                src_arr = remove_background_semantic(src_arr)
+                src_img = Image.fromarray(src_arr, mode="RGBA")
+
+            # Normalize any aspect ratio / transparent PNG onto a clean square white 1024x1024 canvas for SDXL
+            canvas_sz = style.width
+            box = _bbox(src_arr)
+            if box is not None and (not is_white_bg or has_alpha):
+                y0, y1, x0, x1 = box
+                crop = src_img.crop((x0, y0, x1, y1))
+                cw, ch = crop.size
+                pad_side = int(round(max(cw, ch) * 1.16))
+                sq = Image.new("RGBA", (pad_side, pad_side), (255, 255, 255, 255))
+                sq.alpha_composite(crop, ((pad_side - cw) // 2, (pad_side - ch) // 2))
+                resamp = Image.Resampling.NEAREST if max(cw, ch) <= 256 else Image.Resampling.LANCZOS
+                prep_img = sq.convert("RGB").resize((canvas_sz, canvas_sz), resamp)
+            else:
+                bg_white = Image.new("RGBA", src_img.size, (255, 255, 255, 255))
+                bg_white.alpha_composite(src_img)
+                rgb_src = bg_white.convert("RGB")
+                sw, sh = rgb_src.size
+                max_side = max(sw, sh)
+                if sw != sh or max_side != canvas_sz:
+                    pad_side = int(round(max_side * 1.06)) if max_side <= 256 else max_side
+                    sq = Image.new("RGB", (pad_side, pad_side), (255, 255, 255))
+                    sq.paste(rgb_src, ((pad_side - sw) // 2, (pad_side - sh) // 2))
+                    resamp = Image.Resampling.NEAREST if max_side <= 256 else Image.Resampling.LANCZOS
+                    prep_img = sq.resize((canvas_sz, canvas_sz), resamp)
+                else:
+                    prep_img = rgb_src
+
+            prep_path = target_dir / f"{recipe.name}_init.png"
+            prep_img.save(prep_path, format="PNG")
+            init_up = client.upload_image(prep_path)
+
+            ctrl_up: str | None = None
+            if recipe.lock_shape:
+                nobg_in = remove_background_semantic(np.asarray(prep_img.convert("RGBA"), dtype=np.uint8))
+                contour_path = extract_front_outer_contour(nobg_in, target_dir / f"{recipe.name}_contour.png")
+                ctrl_up = client.upload_image(contour_path)
+
+            wf = build_sdxl_img2img_workflow(
+                prompt=recipe.prompt,
+                init_image_name=init_up,
+                style_preset=style,
+                seed=recipe.seed,
+                steps=recipe.steps,
+                denoise=recipe.denoise,
+                control_image_name=ctrl_up,
+                cn_strength=0.55 if ctrl_up else 0.0,
+                filename_prefix=f"pixelgen_i2i_{recipe.name}",
+            )
+            raw_img = client.run_workflow(wf)[0].convert("RGBA")
+            raw_img.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
+
+            clean_anims = [a for a in recipe.animations if a.lower().strip() not in ("", "none", "static")]
+            if clean_anims:
+                anim_recipe = recipe.model_copy(update={"animations": clean_anims})
+                return self._export_procedural_hero(raw_img, anim_recipe, san_cfg, target_dir)
+
+            base_frames, pal_hex = sanitize_frames([np.asarray(raw_img, dtype=np.uint8)], san_cfg)
+            spec = SpriteSpec(
+                name=recipe.name,
+                frame_count=1,
+                grid_cols=1,
+                grid_rows=1,
+                animations=[AnimationTag(name="idle", from_frame=0, to_frame=0, duration_ms=recipe.duration_ms)],
+                sanitizer=san_cfg,
+            )
+            return export_to_aseprite(base_frames, pal_hex, spec, self.config, out_dir=target_dir)
 
         if recipe.mode == RecipeMode.HERO_4DIR:
             views_dir = target_dir / "views_raw"

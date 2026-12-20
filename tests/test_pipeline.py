@@ -658,3 +658,25 @@ def test_3d_color_projection_and_white_fringe_and_lavender_shadow(tmp_path: Path
     cleaned = remove_post_rembg_floor_shadow(leg)
     assert int(np.sum(cleaned[33:38, 10:14, 3] > 0)) == 0, "Lavender floor shadow at boot level must be stripped"
     assert int(np.sum(cleaned[33:38, 14:26, 3] == 255)) == 60, "Gold boots must remain untouched"
+
+
+def test_img2img_workflow_builder_and_lock_shape() -> None:
+    from pixelgen.comfy import build_sdxl_img2img_workflow
+
+    wf_plain = build_sdxl_img2img_workflow(
+        prompt="cursed death knight", init_image_name="init.png", denoise=0.55
+    )
+    assert wf_plain["9"]["inputs"]["denoise"] == 0.55
+    assert wf_plain["9"]["inputs"]["latent_image"] == ["21", 0]
+    assert "8" not in wf_plain
+
+    wf_locked = build_sdxl_img2img_workflow(
+        prompt="cursed death knight",
+        init_image_name="init.png",
+        denoise=0.68,
+        control_image_name="contour.png",
+        cn_strength=0.55,
+    )
+    assert wf_locked["9"]["inputs"]["denoise"] == 0.68
+    assert wf_locked["8"]["class_type"] == "ControlNetApplyAdvanced"
+    assert wf_locked["9"]["inputs"]["positive"] == ["8", 0]

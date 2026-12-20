@@ -569,3 +569,92 @@ def build_sdxl_pixel_refine_workflow(
         "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
     }
     return workflow
+
+
+def build_sdxl_img2img_workflow(
+    prompt: str,
+    init_image_name: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "snes_topdown",
+    seed: int = 42,
+    steps: int | None = None,
+    cfg: float | None = None,
+    denoise: float = 0.55,
+    control_image_name: str | None = None,
+    cn_strength: float = 0.55,
+    filename_prefix: str = "pixelgen_img2img",
+) -> dict:
+    """General-purpose SDXL + pixel-art-xl Image-to-Image workflow with optional silhouette lock.
+
+    Covers three core workflows:
+    - Photo / concept-art / 3D-render -> authentic pixel art (denoise ~0.45-0.60)
+    - Existing sprite reskin / armor tier variation (denoise ~0.50-0.65, --lock-shape)
+    - Rough hand-drawn sketch -> detailed pixel-art sprite (denoise ~0.70-0.80, --lock-shape)
+    """
+    style = style_preset or load_style_preset(style_name)
+    unarmed_neg = (
+        "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
+        if "unarmed" in prompt.lower()
+        else ""
+    )
+    positive = (
+        f"{style.prompt_prefix}single crisp game sprite of {prompt}, "
+        f"isolated on pure solid white background, {style.prompt_suffix}"
+    )
+    negative = (
+        f"{unarmed_neg}sticker, white border, white outline, drop shadow, cast shadow, floor shadow, "
+        f"blurry, 3d render, smooth shading, anti-aliased, {style.negative_prompt}"
+    )
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["20"] = {"class_type": "LoadImage", "inputs": {"image": init_image_name}}
+    workflow["21"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["20", 0], "vae": vae_ref}}
+
+    pos_ref: list = ["3", 0]
+    neg_ref: list = ["4", 0]
+    if control_image_name and style.controlnet and cn_strength > 0.0:
+        workflow["6"] = {"class_type": "LoadImage", "inputs": {"image": control_image_name}}
+        workflow["7"] = {
+            "class_type": "ControlNetLoader",
+            "inputs": {"control_net_name": style.controlnet},
+        }
+        workflow["8"] = {
+            "class_type": "ControlNetApplyAdvanced",
+            "inputs": {
+                "positive": pos_ref,
+                "negative": neg_ref,
+                "control_net": ["7", 0],
+                "image": ["6", 0],
+                "strength": cn_strength,
+                "start_percent": 0.0,
+                "end_percent": 0.75,
+            },
+        }
+        pos_ref = ["8", 0]
+        neg_ref = ["8", 1]
+
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": pos_ref,
+            "negative": neg_ref,
+            "latent_image": ["21", 0],
+            "seed": seed,
+            "steps": steps or style.steps,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": denoise,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow

@@ -169,6 +169,24 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--out-dir", type=Path, default=None)
     _add_palette_flags(gen)
 
+    # --- img2img (pixelize concept art / reskin sprite / sketch-to-sprite) ---
+    i2i = sub.add_parser("img2img", help="Convert any image, sketch, or sprite into game-ready pixel art via SDXL Img2Img")
+    i2i.add_argument("input", type=Path, help="Input PNG/JPG image, sketch, or existing sprite")
+    i2i.add_argument("prompt", help="Target pixel-art description (e.g. 'cursed dark death knight with purple runes')")
+    i2i.add_argument("--name", required=True)
+    i2i.add_argument("--style", default="snes_topdown")
+    i2i.add_argument("--size", type=int, default=64)
+    i2i.add_argument("--denoise", type=float, default=0.55, help="Denoise strength 0.15-0.95 (default: 0.55)")
+    i2i.add_argument("--lock-shape", action="store_true", help="Lock input silhouette via Scribble ControlNet")
+    i2i.add_argument("--animations", default="none", help="Optional procedural animations: none, or comma-separated idle,walk,hit,death")
+    i2i.add_argument("--side-view", action="store_true")
+    i2i.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
+    i2i.add_argument("--seed", type=int, default=42)
+    i2i.add_argument("--steps", type=int, default=None)
+    i2i.add_argument("--duration", type=int, default=150)
+    i2i.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(i2i)
+
     # --- equip (offline 0-GPU modular weapon socket compositor + optional combat animations) ---
     eq = sub.add_parser("equip", help="Attach a standalone weapon sprite to any character spritesheet via hand sockets (0 GPU)")
     eq.add_argument("character", type=Path, help="Character export directory (containing _sheet.png & .json) or _sheet.png path")
@@ -349,6 +367,28 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             steps=args.steps,
             duration_ms=args.duration,
+        )
+        _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
+    if args.command == "img2img":
+        anims = [a.strip() for a in args.animations.split(",") if a.strip()]
+        recipe = AssetRecipe(
+            name=args.name,
+            prompt=args.prompt,
+            mode=RecipeMode.IMG2IMG,
+            style=args.style,
+            input_path=args.input,
+            animations=anims,
+            size=args.size,
+            denoise=args.denoise,
+            lock_shape=args.lock_shape,
+            palette=_parse_palette_args(args),
+            outline=OutlineMode(args.outline) if args.outline else None,
+            seed=args.seed,
+            steps=args.steps,
+            duration_ms=args.duration,
+            side_view=args.side_view,
         )
         _print_result(runner.run(recipe, out_dir=args.out_dir))
         return 0

@@ -97,16 +97,18 @@ uv run pixelgen batch bestiary.example.yaml
 # 4. Re-palette & procedurally animate an existing PNG offline (0 GPU required)
 uv run pixelgen walk-rig output/viking/viking_raw.png --name viking_3c --palette downwell_3 --palette-mode strict --dither --animations idle,walk,hit,death
 
-# 5. 4-directional walk cycle (walk_down / walk_up / walk_right / walk_left)
-#    Add --use-3d for Hunyuan3D-2.0 -> 3D Depth + Cross-View Self-Attention (--3d-mode depth|zero123)
-uv run pixelgen walk-4dir output/viking/viking_raw.png "armored viking warrior" --name viking_4dir --size 64 --candidates 3 --use-3d
+# 5. 4- or 8-directional walk cycle (--dirs 4|8) with 3D Front+Back color projection
+uv run pixelgen walk-4dir output/viking/viking_raw.png "armored viking warrior" --name viking_8dir --size 64 --candidates 2 --use-3d --dirs 8
 
-# 6. Generate a standalone weapon prop & equip it with 4-dir combat animations (0 GPU for equip!)
+# 6. Convert any photo, concept art, 3D render, or sketch into true pixel art via Img2Img
+uv run pixelgen img2img concept_art.jpg "medieval plate knight with heraldic shield" --name knight_px --size 96 --denoise 0.45 --lock-shape --animations idle,walk
+
+# 7. Generate a standalone weapon prop & equip it with 4/8-dir combat animations (0 GPU for equip!)
 uv run pixelgen generate "glowing holy silver broadsword" --name holy_sword --archetype weapon_prop --size 32
-uv run pixelgen equip output/paladin_4dir output/holy_sword/holy_sword_sheet.png --name paladin_combat --combat slash
+uv run pixelgen equip output/paladin_8dir output/holy_sword/holy_sword_sheet.png --name paladin_8dir_combat --combat slash
 
-# 7. Launch a standalone playable WASD + Space/Click HTML5 sandbox for any exported character
-uv run pixelgen play output/paladin_combat --open
+# 8. Launch a standalone playable 8-dir WASD + Space/Click HTML5 sandbox for any exported character
+uv run pixelgen play output/paladin_8dir_combat --open
 ```
 
 ---
