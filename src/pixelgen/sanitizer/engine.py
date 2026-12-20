@@ -77,6 +77,33 @@ def _restore_enclosed_non_bg_holes(orig_rgba: np.ndarray, mask: np.ndarray, bg_d
     bg_rgb = np.median(corners, axis=0)
     rgb_dist = np.linalg.norm(orig_rgba[..., :3].astype(np.float32) - bg_rgb[None, None, :], axis=-1)
     restore = interior_holes & (rgb_dist >= bg_dist_thresh)
+
+    # On pure-white backgrounds (bg_rgb >= 235), bright metallic specular highlights on visors,
+    # chestplates, and white eyeballs have rgb_dist < 28 from white and get punched by rembg!
+    # Restore any small enclosed interior hole (< 3.5% of opaque sprite area) on white backgrounds.
+    if float(np.min(bg_rgb)) >= 235.0:
+        max_spec_area = max(16, int(round(float(np.sum(mask)) * 0.035)))
+        rem_holes = interior_holes & ~restore
+        visited_h = np.zeros((h, w), dtype=bool)
+        hy_xs = np.argwhere(rem_holes)
+        for sy, sx in hy_xs:
+            sy_i, sx_i = int(sy), int(sx)
+            if visited_h[sy_i, sx_i]:
+                continue
+            comp: list[tuple[int, int]] = []
+            hq: deque[tuple[int, int]] = deque([(sy_i, sx_i)])
+            visited_h[sy_i, sx_i] = True
+            while hq:
+                cy, cx = hq.popleft()
+                comp.append((cy, cx))
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < h and 0 <= nx < w and rem_holes[ny, nx] and not visited_h[ny, nx]:
+                        visited_h[ny, nx] = True
+                        hq.append((ny, nx))
+            if len(comp) <= max_spec_area:
+                for cy, cx in comp:
+                    restore[cy, cx] = True
+
     return mask | restore
 
 

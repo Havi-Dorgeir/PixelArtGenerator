@@ -448,6 +448,16 @@ def test_rembg_restores_enclosed_non_bg_holes_only() -> None:
     assert fixed[8, 8], "Falsely punched silver helmet interior must be restored"
     assert not fixed[22, 22], "Genuine enclosed background gap must remain transparent"
 
+    # Also verify small pure-white armor specular highlight on a pure-white background IS restored!
+    white_img = np.full((64, 64, 4), (255, 255, 255, 255), dtype=np.uint8)
+    w_mask = np.zeros((64, 64), dtype=bool)
+    white_img[10:54, 16:48, :3] = (80, 140, 220)   # blue plate armor
+    white_img[26:30, 28:34, :3] = (252, 253, 255)  # bright white specular highlight on chest
+    w_mask[10:54, 16:48] = True
+    w_mask[26:30, 28:34] = False  # falsely punched by rembg on white bg!
+    w_fixed = _restore_enclosed_non_bg_holes(white_img, w_mask)
+    assert w_fixed[28, 30], "White armor specular highlight enclosed on white bg must be restored"
+
 
 def test_tight_crop_on_white_always_square_pads_tall_sprites(tmp_path: Path) -> None:
     from pixelgen.runner import _tight_crop_on_white
