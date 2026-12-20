@@ -610,3 +610,51 @@ def test_8dir_walk_sockets_combat_and_sandbox_feet_offset(tmp_path: Path) -> Non
     assert len(c_frames) == 32
     assert len(c_tags) == 8
     assert c_tags[-1].name == "attack_up_left"
+
+
+def test_3d_color_projection_and_white_fringe_and_lavender_shadow(tmp_path: Path) -> None:
+    import trimesh
+    from pixelgen.mesh3d import render_mesh_depth_pair
+    from pixelgen.sanitizer.engine import _trim_white_border_fringe, remove_post_rembg_floor_shadow
+
+    # 1. Verify 3D Front+Back color projection paints blue on front and red on back at 138 deg
+    mesh_path = tmp_path / "box.glb"
+    trimesh.creation.box(extents=(1.0, 2.0, 1.0)).export(mesh_path)
+    front_rgba = np.zeros((64, 64, 4), dtype=np.uint8)
+    front_rgba[8:56, 16:48] = (40, 110, 230, 255)  # blue front
+    back_rgba = np.zeros((64, 64, 4), dtype=np.uint8)
+    back_rgba[8:56, 16:48] = (220, 45, 55, 255)    # red back
+
+    _, init_p, _ = render_mesh_depth_pair(
+        mesh_path,
+        front_rgba,
+        azimuth_deg=138.0,
+        depth_save_path=tmp_path / "d.png",
+        init_save_path=tmp_path / "i.png",
+        mask_save_path=tmp_path / "m.png",
+        tile_size=128,
+        raster_res=64,
+        back_hero_rgba=back_rgba,
+    )
+    init_arr = np.asarray(Image.open(init_p).convert("RGB"))
+    slot1 = init_arr[:, 128:]
+    # Slot 1 at 138 deg (back-3/4 view) must contain significant red pixels projected from back_rgba!
+    red_px = np.sum((slot1[..., 0] > 180) & (slot1[..., 1] < 80) & (slot1[..., 2] < 80))
+    assert int(red_px) > 50, f"Expected back red color projected onto 3D mesh at 138 deg, got {red_px}px"
+
+    # 2. Verify _trim_white_border_fringe removes 1px white halo around dark sprite but preserves interior white highlight
+    spr = np.zeros((20, 20, 4), dtype=np.uint8)
+    spr[5:15, 5:15] = (40, 80, 180, 255)   # blue body
+    spr[9:11, 9:11] = (255, 255, 255, 255) # genuine interior white highlight
+    spr[5:15, 4] = (255, 255, 255, 255)    # 1px outer white rembg halo
+    trimmed = _trim_white_border_fringe(spr)
+    assert int(np.sum(trimmed[5:15, 4, 3] > 0)) == 0, "Outer 1px white halo should be trimmed"
+    assert int(np.sum(trimmed[9:11, 9:11, 3] == 255)) == 4, "Interior white highlight must remain intact"
+
+    # 3. Verify remove_post_rembg_floor_shadow strips lavender drop-shadow at boot level without eating gold boot
+    leg = np.zeros((40, 40, 4), dtype=np.uint8)
+    leg[4:38, 14:26] = (180, 130, 50, 255)  # gold body/boots
+    leg[33:38, 10:14] = (140, 112, 179, 255)  # lavender floor shadow touching left boot
+    cleaned = remove_post_rembg_floor_shadow(leg)
+    assert int(np.sum(cleaned[33:38, 10:14, 3] > 0)) == 0, "Lavender floor shadow at boot level must be stripped"
+    assert int(np.sum(cleaned[33:38, 14:26, 3] == 255)) == 60, "Gold boots must remain untouched"

@@ -27,13 +27,95 @@ def _rotation_x(deg: float) -> np.ndarray:
     return np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], dtype=np.float32)
 
 
+def _sample_rgba_crop_rgb(rgba: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return tightly cropped (rgb[H,W,3], opaque_mask[H,W]) for orthographic texture projection."""
+    ys, xs = np.nonzero(rgba[..., 3] >= 128)
+    if len(ys) == 0:
+        h, w = rgba.shape[:2]
+        return rgba[..., :3].copy(), np.ones((h, w), dtype=bool)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    crop = rgba[y0:y1, x0:x1]
+    return crop[..., :3].copy(), (crop[..., 3] >= 128)
+
+
+def _lookup_row_nearest_rgb(rgb: np.ndarray, mask: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Sample (u, v) in [0, 1] from cropped RGBA, falling back to nearest opaque pixel on same row."""
+    h, w = mask.shape
+    px = np.clip(np.round(u * (w - 1)).astype(np.int32), 0, w - 1)
+    py = np.clip(np.round(v * (h - 1)).astype(np.int32), 0, h - 1)
+    out = rgb[py, px].copy()
+    miss = ~mask[py, px]
+    if np.any(miss):
+        # Precompute per-row opaque columns once (O(H*W)) instead of scanning inside the face loop
+        row_ox = [np.nonzero(mask[r])[0] for r in range(h)]
+        non_empty_rows = np.array([r for r, ox in enumerate(row_ox) if len(ox) > 0], dtype=np.int32)
+        for idx in np.nonzero(miss)[0]:
+            row_i = int(py[idx])
+            col_i = int(px[idx])
+            ox = row_ox[row_i]
+            if len(ox) > 0:
+                nearest = int(ox[int(np.argmin(np.abs(ox - col_i)))])
+                out[idx] = rgb[row_i, nearest]
+            elif len(non_empty_rows) > 0:
+                nr = int(non_empty_rows[int(np.argmin(np.abs(non_empty_rows - row_i)))])
+                nox = row_ox[nr]
+                nearest = int(nox[int(np.argmin(np.abs(nox - col_i)))])
+                out[idx] = rgb[nr, nearest]
+    return out
+
+
+def _project_front_back_colors_to_faces(
+    verts: np.ndarray,
+    faces: np.ndarray,
+    front_hero_rgba: np.ndarray,
+    back_hero_rgba: np.ndarray | None = None,
+    elevation_deg: float = 10.0,
+) -> np.ndarray:
+    """Project real 2D colors from Front (and optional Back) sprites directly onto 3D mesh faces.
+
+    Eliminates multi-view color drift (e.g. blue cape turning gold at 138 deg) by baking
+    true Front/Back RGB colors onto every triangle before rotating the 3D mesh!
+    """
+    v_front = verts @ _rotation_x(elevation_deg).T
+    v0 = v_front[faces[:, 0]]
+    v1 = v_front[faces[:, 1]]
+    v2 = v_front[faces[:, 2]]
+    centers = (v0 + v1 + v2) / 3.0
+    normals = np.cross(v1 - v0, v2 - v0)
+
+    vmin = v_front.min(axis=0)
+    vmax = v_front.max(axis=0)
+    span_x = max(1e-5, float(vmax[0] - vmin[0]))
+    span_y = max(1e-5, float(vmax[1] - vmin[1]))
+
+    u_front = np.clip((centers[:, 0] - vmin[0]) / span_x, 0.0, 1.0)
+    v_coord = np.clip((vmax[1] - centers[:, 1]) / span_y, 0.0, 1.0)  # +Y is up -> v=0 is top
+
+    f_rgb, f_mask = _sample_rgba_crop_rgb(front_hero_rgba)
+    face_colors = _lookup_row_nearest_rgb(f_rgb, f_mask, u_front, v_coord)
+
+    if back_hero_rgba is not None:
+        b_rgb, b_mask = _sample_rgba_crop_rgb(back_hero_rgba)
+        # Back-facing triangles (normal.z < 0 OR back half of mesh center Z < mid_z) take Back sprite colors
+        mid_z = 0.5 * float(vmin[2] + vmax[2])
+        is_back = (normals[:, 2] < -1e-6) | ((np.abs(normals[:, 2]) <= 1e-6) & (centers[:, 2] < mid_z))
+        if np.any(is_back):
+            # Viewing from -Z mirrors X relative to Front
+            u_back = 1.0 - u_front[is_back]
+            face_colors[is_back] = _lookup_row_nearest_rgb(b_rgb, b_mask, u_back, v_coord[is_back])
+
+    return face_colors.astype(np.uint8)
+
+
 def _rasterize_orthographic_zbuffer(
     verts: np.ndarray,
     faces: np.ndarray,
     res: int = 256,
     margin: float = 0.14,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Vectorized orthographic Z-buffer rasterizer returning (mask_bool[H,W], depth_norm[H,W]).
+    face_colors: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Vectorized orthographic Z-buffer rasterizer returning (mask_bool, depth_norm[, color_rgb]).
 
     Assumes `verts` are already rotated so camera looks along -Z (higher Z = closer to camera),
     X is right, Y is up.
@@ -44,7 +126,11 @@ def _rasterize_orthographic_zbuffer(
     center = 0.5 * (vmin + vmax)
     extent = float(np.max(vmax - vmin))
     if extent < 1e-6:
-        return np.zeros((res, res), dtype=bool), np.zeros((res, res), dtype=np.float32)
+        z_m = np.zeros((res, res), dtype=bool)
+        z_d = np.zeros((res, res), dtype=np.float32)
+        if face_colors is not None:
+            return z_m, z_d, np.full((res, res, 3), 255, dtype=np.uint8)
+        return z_m, z_d
 
     usable = res * (1.0 - 2.0 * margin)
     scale = usable / extent
@@ -54,6 +140,7 @@ def _rasterize_orthographic_zbuffer(
     pz = (verts[:, 2] - center[2]) / extent  # [-0.5, 0.5]
 
     depth = np.full((res, res), -1e9, dtype=np.float32)
+    color_buf = np.full((res, res, 3), 255, dtype=np.uint8) if face_colors is not None else None
 
     # Rasterize triangles via bounding-box vectorized barycentric test (fast for 10k-60k faces at 256x256)
     v0x, v0y, v0z = px[faces[:, 0]], py[faces[:, 0]], pz[faces[:, 0]]
@@ -94,7 +181,11 @@ def _rasterize_orthographic_zbuffer(
         z_vals = w0 * az + w1 * bz + w2 * cz
         sub_depth = depth[y0 : y1 + 1, x0 : x1 + 1]
         closer = inside & (z_vals > sub_depth)
+        if not np.any(closer):
+            continue
         sub_depth[closer] = z_vals[closer]
+        if color_buf is not None:
+            color_buf[y0 : y1 + 1, x0 : x1 + 1][closer] = face_colors[idx]
 
     mask = depth > -1e8
     depth_norm = np.zeros((res, res), dtype=np.float32)
@@ -102,6 +193,8 @@ def _rasterize_orthographic_zbuffer(
         dmin = float(depth[mask].min())
         dmax = float(depth[mask].max())
         depth_norm[mask] = (depth[mask] - dmin) / max(1e-5, dmax - dmin)
+    if color_buf is not None:
+        return mask, depth_norm, color_buf
     return mask, depth_norm
 
 
@@ -286,21 +379,28 @@ def render_mesh_depth_pair(
     elevation_deg: float = 10.0,
     tile_size: int = 640,
     raster_res: int = 256,
+    back_hero_rgba: np.ndarray | None = None,
 ) -> tuple[Path, Path, Path]:
-    """Render a 2-slot (Front 0° | Target azimuth°) 3D Depth + Cross-View Inpaint pair (`1280x640`).
+    """Render a 2-slot (Front 0° | Target azimuth°) 3D Depth + Color-Projected Inpaint pair (`1280x640`).
 
-    Gives each view a full `640x640` canvas and keeps depth within `[70..235]` (never pure white 255)
-    so SDXL Depth ControlNet never blows out foreground regions into white holes.
+    Projects true RGB colors from `front_hero_rgba` (and `back_hero_rgba` onto back-facing triangles)
+    directly onto the 3D mesh, pasting the color-projected 3D render into Slot 1 so SDXL refines
+    pixel-art detail at moderate denoise (~0.56) WITHOUT drifting helmet/cape/armor colors!
     """
     mesh = trimesh.load(mesh_path, force="mesh")
     verts = np.asarray(mesh.vertices, dtype=np.float32)
     faces = np.asarray(mesh.faces, dtype=np.int32)
+    face_colors = _project_front_back_colors_to_faces(
+        verts, faces, front_hero_rgba, back_hero_rgba=back_hero_rgba, elevation_deg=elevation_deg
+    )
 
-    rendered: list[tuple[np.ndarray, np.ndarray]] = []
+    rendered: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
     for az in (0.0, azimuth_deg):
         rot = _rotation_x(elevation_deg) @ _rotation_y(az)
-        mask, depth_norm = _rasterize_orthographic_zbuffer(verts @ rot.T, faces, res=raster_res)
-        rendered.append((mask, depth_norm))
+        m, d_norm, c_rgb = _rasterize_orthographic_zbuffer(
+            verts @ rot.T, faces, res=raster_res, face_colors=face_colors
+        )
+        rendered.append((m, d_norm, c_rgb))
 
     f_ys, f_xs = np.nonzero(front_hero_rgba[..., 3] >= 128)
     if len(f_ys) > 0:
@@ -315,10 +415,8 @@ def render_mesh_depth_pair(
     ground_y = int(round(tile_size * 0.90))
     sheet_w = tile_size * 2
 
-    # 1. Init sheet: Slot 0 = exact Front Hero on white, Slot 1 = warm neutral mid-tone (156, 146, 134)
-    #    Avoids both pure-white latent washout AND cool-gray steel confusion in rembg!
-    init_sheet = Image.new("RGB", (sheet_w, tile_size), (156, 146, 134))
-    init_sheet.paste(Image.new("RGB", (tile_size, tile_size), (255, 255, 255)), (0, 0))
+    # 1. Init sheet: Slot 0 = exact Front Hero on white, Slot 1 = color-projected 3D render on white!
+    init_sheet = Image.new("RGB", (sheet_w, tile_size), (255, 255, 255))
     front_crop = Image.fromarray(front_hero_rgba[fy0:fy1, fx0:fx1], mode="RGBA")
     f_scale = min(target_h / max(1, fh), (tile_size * 0.84) / max(1, fw))
     new_fw = max(16, int(round(fw * f_scale)))
@@ -327,14 +425,14 @@ def render_mesh_depth_pair(
     init_sheet.paste(front_resized, ((tile_size - new_fw) // 2, ground_y - new_fh), mask=front_resized)
 
     # 2. Shared 3D scale from Front (0°) mesh height so target view keeps exact 3D height & ground line
-    m0, _ = rendered[0]
+    m0, _, _ = rendered[0]
     m0_ys = np.nonzero(m0)[0]
     mesh_h = max(1, int(m0_ys.max()) - int(m0_ys.min()) + 1) if len(m0_ys) > 0 else raster_res
     shared_scale = new_fh / mesh_h
 
-    # 3. Depth sheet ([70..235] foreground, 0 background)
+    # 3. Depth sheet ([70..235] foreground, 0 background) + Slot 1 color-projected 3D init
     depth_sheet = Image.new("L", (sheet_w, tile_size), 0)
-    for slot_idx, (m, d_norm) in enumerate(rendered):
+    for slot_idx, (m, d_norm, c_rgb) in enumerate(rendered):
         ys, xs = np.nonzero(m)
         if len(ys) == 0:
             continue
@@ -345,7 +443,17 @@ def render_mesh_depth_pair(
         dw = max(16, min(tile_size - 16, int(round((sx1 - sx0) * shared_scale))))
         dh = max(16, min(tile_size - 16, int(round((sy1 - sy0) * shared_scale))))
         d_resized = d_crop.resize((dw, dh), Image.Resampling.BILINEAR)
-        depth_sheet.paste(d_resized, (slot_idx * tile_size + (tile_size - dw) // 2, ground_y - dh))
+        paste_x = slot_idx * tile_size + (tile_size - dw) // 2
+        paste_y = ground_y - dh
+        depth_sheet.paste(d_resized, (paste_x, paste_y))
+
+        if slot_idx == 1:
+            # Composite color-projected 3D mesh render cleanly into Slot 1 of init_sheet!
+            rgba_crop = np.zeros((sy1 - sy0, sx1 - sx0, 4), dtype=np.uint8)
+            rgba_crop[..., :3] = c_rgb[sy0:sy1, sx0:sx1]
+            rgba_crop[..., 3] = np.where(m[sy0:sy1, sx0:sx1], 255, 0).astype(np.uint8)
+            c_img = Image.fromarray(rgba_crop, mode="RGBA").resize((dw, dh), Image.Resampling.NEAREST)
+            init_sheet.paste(c_img, (paste_x, paste_y), mask=c_img)
 
     # 4. Inpaint Mask (Slot 0 = 0 [KEEP], Slot 1 = 255 [GENERATE])
     mask_arr = np.full((tile_size, sheet_w), 255, dtype=np.uint8)

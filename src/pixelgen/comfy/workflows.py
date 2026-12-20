@@ -199,11 +199,12 @@ def build_sdxl_ipadapter_view_workflow(
         view_pos = (
             "BACK VIEW, REAR VIEW, SEEN FROM BEHIND, facing completely away from camera, "
             "back of head fully covered with hair or helmet, back of identical helmet and headgear, "
-            "full back of cloak and cape, back of armor, heels of boots"
+            "full back of cloak and cape, back of armor, heels of boots, isolated on pure solid white background"
         )
         view_neg = (
             "front view, face, eyes, mouth, nose, beard, mustache, chest, looking at camera, portrait, "
-            "bald, bald spot, tonsure, shiny scalp, white highlight on head"
+            "bald, bald spot, tonsure, shiny scalp, white highlight on head, "
+            "sticker, white border, white outline, grey background, gray background, drop shadow, cast shadow, floor shadow"
         )
         weight = ip_weight if ip_weight is not None else 0.62
         ip_start = 0.16  # Let prompt establish rear-view pose before IP-Adapter injects colors/materials
@@ -397,21 +398,24 @@ def build_sdxl_depth_turnaround_workflow(
     ip_weight: float = 0.52,
     cn_strength: float = 0.72,
     cn_end: float = 0.82,
+    denoise: float = 0.62,
+    view_hint: str = "strict SIDE PROFILE FACING RIGHT",
     filename_prefix: str = "pixelgen_turnaround_3d",
 ) -> dict:
     """Build Cross-View Self-Attention Turnaround Inpainting + 3D Depth ControlNet workflow.
 
-    Single latent tensor (1536x512 = Front | Side Right | Back):
+    Single latent tensor (1280x640 = Front | Target View):
     - Slot 0 (Front) is pinned via SetLatentNoiseMask(mask=0), so SDXL UNet Self-Attention
-      directly attends to the exact un-noised Front Hero pixels when generating Side & Back!
-    - 3D Depth ControlNet locks true 3D foreshortening (rotated horns, helmet dome, pauldrons, cloak).
+      directly attends to the exact un-noised Front Hero pixels when generating the target view!
+    - Slot 1 is initialized with the color-projected 3D mesh render (Front+Back RGB baked onto 3D faces)
+      and refined at moderate denoise (~0.62) so helmet/cape/armor colors NEVER drift across angles!
     """
     style = style_preset or load_style_preset(style_name)
 
     positive = (
         f"{style.prompt_prefix}"
         f"two-view game character turnaround sprite sheet on solid pure white background, "
-        f"left is front view, right is strict SIDE PROFILE FACING RIGHT of the EXACT SAME character, "
+        f"left is front view, right is {view_hint} of the EXACT SAME character, "
         f"identical helmet, identical horns, identical armor, identical colors and pixel art style, "
         f"{prompt}, {style.prompt_suffix}"
     )
@@ -421,8 +425,8 @@ def build_sdxl_depth_turnaround_workflow(
         else ""
     )
     negative = (
-        f"{unarmed_neg}grid lines, borders, text, labels, extra characters, facing camera on right side, "
-        f"front view on right side, deformed limbs, blurry, {style.negative_prompt}"
+        f"{unarmed_neg}grid lines, borders, text, labels, extra characters, direct front view on right side, "
+        f"sticker, white border, white outline, drop shadow, floor shadow, deformed limbs, blurry, {style.negative_prompt}"
     )
 
     workflow: dict[str, dict] = {}
@@ -498,7 +502,7 @@ def build_sdxl_depth_turnaround_workflow(
             "cfg": cfg or style.cfg,
             "sampler_name": style.sampler,
             "scheduler": style.scheduler,
-            "denoise": 1.0,
+            "denoise": denoise,
         },
     }
     workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}

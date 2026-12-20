@@ -472,10 +472,20 @@ class PipelineRunner:
                 else:
                     print(f"Reusing existing 3D mesh: {glb_path}")
 
+                from pixelgen.sanitizer.engine import remove_post_rembg_floor_shadow
+
                 fbox = _bbox(front_nobg)
+                front_clean_3d = remove_post_rembg_floor_shadow(front_nobg)
+                back_nobg = remove_post_rembg_floor_shadow(
+                    remove_background_semantic(np.asarray(back_raw, dtype=np.uint8))
+                )
 
                 def _render_3d_depth_view(
-                    view_name: str, azimuth_deg: float, seed_offset: int, is_back_view: bool = False
+                    view_name: str,
+                    azimuth_deg: float,
+                    seed_offset: int,
+                    is_back_view: bool = False,
+                    view_hint: str = "strict SIDE PROFILE FACING RIGHT",
                 ) -> Image.Image:
                     cached_path = views_dir / f"{view_name}_raw.png"
                     if cached_path.is_file():
@@ -495,12 +505,13 @@ class PipelineRunner:
 
                     depth_path, init_path, mask_path = render_mesh_depth_pair(
                         glb_path,
-                        front_nobg,
+                        front_clean_3d,
                         azimuth_deg=azimuth_deg,
                         depth_save_path=views_dir / f"pair_depth_{view_name}.png",
                         init_save_path=views_dir / f"pair_init_{view_name}.png",
                         mask_save_path=views_dir / f"pair_mask_{view_name}.png",
                         tile_size=640,
+                        back_hero_rgba=back_nobg,
                     )
                     depth_up = client.upload_image(depth_path)
                     init_up = client.upload_image(init_path)
@@ -533,6 +544,8 @@ class PipelineRunner:
                                 style_preset=style,
                                 seed=c_seed,
                                 steps=recipe.steps,
+                                denoise=0.62,
+                                view_hint=view_hint,
                                 filename_prefix=f"pixelgen_{recipe.name}_3d_{view_name}_c{c_idx}",
                             )
                         )[0].convert("RGBA")
@@ -578,10 +591,16 @@ class PipelineRunner:
                     out_raw.save(views_dir / f"{view_name}_raw.png", format="PNG")
                     return out_raw
 
-                right_raw = _render_3d_depth_view("right", 78.0, 100, is_back_view=False)
+                right_raw = _render_3d_depth_view(
+                    "right", 78.0, 100, is_back_view=False, view_hint="strict SIDE PROFILE FACING RIGHT"
+                )
                 if recipe.num_dirs == 8:
-                    down_right_raw = _render_3d_depth_view("down_right", 42.0, 200, is_back_view=False)
-                    up_right_raw = _render_3d_depth_view("up_right", 138.0, 300, is_back_view=True)
+                    down_right_raw = _render_3d_depth_view(
+                        "down_right", 42.0, 200, is_back_view=False, view_hint="three-quarter front view facing right"
+                    )
+                    up_right_raw = _render_3d_depth_view(
+                        "up_right", 138.0, 300, is_back_view=True, view_hint="three-quarter back view facing away and right"
+                    )
             else:
                 side_guide_path = generate_matched_side_silhouette(
                     front_nobg, views_dir / "guide_right.png"

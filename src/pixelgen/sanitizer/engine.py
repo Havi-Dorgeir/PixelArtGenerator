@@ -552,6 +552,8 @@ def remove_post_rembg_floor_shadow(rgba: np.ndarray) -> np.ndarray:
     y0, y1, _x0, _x1 = box
     h, w = out.shape[:2]
     band_top = y0 + int((y1 - y0) * 0.76)
+    boot_top = y0 + int((y1 - y0) * 0.84)
+    sole_top = y0 + int((y1 - y0) * 0.90)
 
     oklab = srgb_to_oklab(out[..., :3])
     chroma = np.hypot(oklab[..., 1], oklab[..., 2])
@@ -562,6 +564,22 @@ def remove_post_rembg_floor_shadow(rgba: np.ndarray) -> np.ndarray:
         opaque[band_top:y1, :]
         & (oklab[band_top:y1, :, 0] >= 0.46)
         & (chroma[band_top:y1, :] < 0.075)
+    )
+    # Also catch pixel-art-xl lavender/violet ground drop-shadows strictly at ankle/sole height (bottom 16%)
+    shadow_candidate[boot_top:y1, :] |= (
+        opaque[boot_top:y1, :]
+        & (oklab[boot_top:y1, :, 0] >= 0.46)
+        & (oklab[boot_top:y1, :, 1] >= 0.015)
+        & (oklab[boot_top:y1, :, 2] <= -0.035)
+        & (chroma[boot_top:y1, :] < 0.15)
+    )
+    # Darker violet-gray ground ovals strictly under soles (bottom 10%, L >= 0.36) — preserves black boots (L < 0.25)
+    shadow_candidate[sole_top:y1, :] |= (
+        opaque[sole_top:y1, :]
+        & (oklab[sole_top:y1, :, 0] >= 0.36)
+        & (oklab[sole_top:y1, :, 1] >= 0.012)
+        & (oklab[sole_top:y1, :, 2] <= -0.030)
+        & (chroma[sole_top:y1, :] < 0.12)
     )
     if not np.any(shadow_candidate):
         return out
@@ -624,6 +642,43 @@ def remove_tiny_islands(rgba: np.ndarray, min_pixels: int = 3) -> np.ndarray:
     return out
 
 
+def _trim_white_border_fringe(rgba: np.ndarray) -> np.ndarray:
+    """Remove 1px near-white background halo pixels clinging to the outer edge of darker/colored sprites.
+
+    Only trims an outer boundary pixel (4-adjacent to transparency) when:
+    1. The pixel itself is near-white (Oklab L > 0.88 and chroma < 0.05), AND
+    2. Its adjacent opaque neighbors are noticeably darker/colored (median neighbor L < 0.78),
+       preserving genuine white clothing/snowmen while eliminating rembg white-bg fringe!
+    """
+    out = rgba.copy()
+    h, w = out.shape[:2]
+    opaque = out[..., 3] >= 128
+    if not np.any(opaque):
+        return out
+
+    # Pixels 4-adjacent to transparency (or canvas border)
+    pad = np.pad(opaque, 1, mode="constant", constant_values=False)
+    is_border = opaque & (~pad[:-2, 1:-1] | ~pad[2:, 1:-1] | ~pad[1:-1, :-2] | ~pad[1:-1, 2:])
+    if not np.any(is_border):
+        return out
+
+    ok = srgb_to_oklab(out[..., :3])
+    L = ok[..., 0]
+    chroma = np.hypot(ok[..., 1], ok[..., 2])
+    cand_ys, cand_xs = np.nonzero(is_border & (L > 0.88) & (chroma < 0.05))
+    for y, x in zip(cand_ys.tolist(), cand_xs.tolist()):
+        neigh_L: list[float] = []
+        for ny in range(max(0, y - 1), min(h, y + 2)):
+            for nx in range(max(0, x - 1), min(w, x + 2)):
+                if (ny == y and nx == x) or not opaque[ny, nx]:
+                    continue
+                if not (L[ny, nx] > 0.88 and chroma[ny, nx] < 0.05):
+                    neigh_L.append(float(L[ny, nx]))
+        if neigh_L and float(np.median(neigh_L)) < 0.78:
+            out[y, x] = 0
+    return out
+
+
 def sanitize_frames(
     raw_frames: list[np.ndarray], cfg: SanitizerConfig
 ) -> tuple[list[Image.Image], list[str]]:
@@ -680,11 +735,21 @@ def sanitize_frames(
     else:
         active_rgb, active_oklab = palette_rgb, palette_oklab
 
+    # Detect whether original raw input had a bright background (to gate white-fringe cleanup safely)
+    has_bright_raw_bg = False
+    if raw_frames:
+        r0 = raw_frames[0]
+        corners = np.stack([r0[0, 0, :3], r0[0, -1, :3], r0[-1, 0, :3], r0[-1, -1, :3]], axis=0)
+        has_bright_raw_bg = float(np.median(srgb_to_oklab(corners)[:, 0])) >= 0.70
+
     final_images: list[Image.Image] = []
     for frame in projected:
         quantized = quantize_to_palette(frame, active_rgb, active_oklab, dither=pal_spec.dither)
         if cfg.orphan_cleanup and not pal_spec.dither:
             quantized = cleanup_orphans(quantized)
+        # Only trim 1px rembg white-bg halo on multi-color sprites (>6 colors) from bright backgrounds
+        if cfg.bg_remove and cfg.bg_mode == BgRemoveMode.REMBG and has_bright_raw_bg and len(active_rgb) > 6:
+            quantized = _trim_white_border_fringe(quantized)
         outlined = apply_outline(quantized, cfg.outline, palette_rgb, palette_oklab)
         final_images.append(Image.fromarray(outlined, mode="RGBA"))
 
