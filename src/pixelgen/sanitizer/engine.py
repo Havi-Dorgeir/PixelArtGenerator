@@ -319,6 +319,9 @@ def cleanup_orphans(rgba: np.ndarray) -> np.ndarray:
     """
     out = rgba.copy()
     h, w = out.shape[:2]
+    box = _bbox(rgba)
+    head_y1 = (box[0] + max(4, int((box[1] - box[0]) * 0.35))) if box is not None else int(h * 0.35)
+    oklab_l = srgb_to_oklab(rgba[..., :3])[..., 0]
     for y in range(1, h - 1):
         for x in range(1, w - 1):
             if out[y, x, 3] == 0:
@@ -350,6 +353,11 @@ def cleanup_orphans(rgba: np.ndarray) -> np.ndarray:
                 counts[col] = counts.get(col, 0) + 1
             dom_color, dom_count = max(counts.items(), key=lambda kv: kv[1])
             if dom_count >= 3:
+                # Preserve 1px dark eyes/pupils on light faces in the head zone!
+                if y <= head_y1:
+                    dom_l = float(srgb_to_oklab(np.array([[dom_color]], dtype=np.uint8))[0, 0, 0])
+                    if dom_l - float(oklab_l[y, x]) >= 0.28:
+                        continue
                 out[y, x, :3] = dom_color
     return out
 
