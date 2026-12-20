@@ -578,3 +578,35 @@ def test_4dir_combat_slash_cast_and_playable_sandbox(tmp_path: Path) -> None:
     assert html_p.is_file()
     content = html_p.read_text(encoding="utf-8")
     assert "data:image/png;base64," in content and "triggerAttack" in content
+    assert "feetOffset" in content and "has8Dir" in content
+
+
+def test_8dir_walk_sockets_combat_and_sandbox_feet_offset(tmp_path: Path) -> None:
+    from pixelgen.sanitizer import animate_combat_4dir, animate_walk_8dir, detect_hand_sockets
+
+    char = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(char).rectangle([22, 12, 41, 60], fill=(80, 130, 220, 255))
+
+    frames, tags = animate_walk_8dir(char, char, char, char, char, n_frames=4)
+    assert len(frames) == 32
+    expected_tags = [
+        "walk_down", "walk_up", "walk_right", "walk_left",
+        "walk_down_right", "walk_down_left", "walk_up_right", "walk_up_left",
+    ]
+    assert [t.name for t in tags] == expected_tags
+
+    sockets = detect_hand_sockets(frames, tags)
+    assert len(sockets) == 32
+    # Diagonal back views must place weapon behind torso, front diagonals in front
+    assert sockets[16].z_order == "front"  # walk_down_right
+    assert sockets[20].z_order == "front"  # walk_down_left
+    assert sockets[24].z_order == "back"   # walk_up_right
+    assert sockets[28].z_order == "back"   # walk_up_left
+
+    sword = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
+    ImageDraw.Draw(sword).rectangle([11, 2, 13, 22], fill=(235, 240, 250, 255))
+    views8 = {d: char.copy() for d in ("down", "up", "right", "left", "down_right", "down_left", "up_right", "up_left")}
+    c_frames, c_tags = animate_combat_4dir(views8, sword, combat_style="slash", start_frame=32)
+    assert len(c_frames) == 32
+    assert len(c_tags) == 8
+    assert c_tags[-1].name == "attack_up_left"

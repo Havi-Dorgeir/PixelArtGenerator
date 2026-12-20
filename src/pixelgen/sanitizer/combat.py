@@ -184,7 +184,7 @@ def animate_combat_4dir(
     w_ys = np.nonzero(w_arr[..., 3] >= 128)[0]
     blade_len = max(6, gy - int(w_ys.min())) if len(w_ys) > 0 else max(6, base_w.height // 2)
 
-    dir_order = ("down", "up", "right", "left")
+    dir_order = ("down", "up", "right", "left", "down_right", "down_left", "up_right", "up_left")
     present_dirs = [d for d in dir_order if d in base_views]
     tag_prefix = "cast" if combat_style == "cast" else "attack"
 
@@ -207,20 +207,22 @@ def animate_combat_4dir(
             z_order = base_sock.z_order
 
             if combat_style == "slash":
-                if d_name == "right":
+                if d_name in ("right", "down_right", "up_right"):
+                    y_bias = 1 if d_name == "down_right" else (-1 if d_name == "up_right" else 0)
                     if f_idx == 0:
-                        body_dx, w_dx, w_dy = -1, -2, -3
+                        body_dx, body_dy, w_dx, w_dy = -1, -y_bias, -2, -3
                     elif f_idx == 1:
-                        body_dx, w_dx, w_dy, turns_cw = 2, 4, 1, 1  # horizontal forward cleave!
+                        body_dx, body_dy, w_dx, w_dy, turns_cw = 2, y_bias, 4, 1 + y_bias, 1
                     elif f_idx == 2:
-                        body_dx, w_dx, w_dy, turns_cw = 1, 3, 3, 1
-                elif d_name == "left":
+                        body_dx, body_dy, w_dx, w_dy, turns_cw = 1, y_bias, 3, 3 + y_bias, 1
+                elif d_name in ("left", "down_left", "up_left"):
+                    y_bias = 1 if d_name == "down_left" else (-1 if d_name == "up_left" else 0)
                     if f_idx == 0:
-                        body_dx, w_dx, w_dy = 1, 2, -3
+                        body_dx, body_dy, w_dx, w_dy = 1, -y_bias, 2, -3
                     elif f_idx == 1:
-                        body_dx, w_dx, w_dy, turns_cw = -2, -4, 1, 3  # horizontal left cleave!
+                        body_dx, body_dy, w_dx, w_dy, turns_cw = -2, y_bias, -4, 1 + y_bias, 3
                     elif f_idx == 2:
-                        body_dx, w_dx, w_dy, turns_cw = -1, -3, 3, 3
+                        body_dx, body_dy, w_dx, w_dy, turns_cw = -1, y_bias, -3, 3 + y_bias, 3
                 elif d_name == "down":
                     if f_idx == 0:
                         body_dy, w_dx, w_dy = -1, -2, -3
@@ -242,15 +244,15 @@ def animate_combat_4dir(
                     body_dy, w_dy = 1, -2
                 elif f_idx == 1:
                     body_dy, w_dy = -1, -lift_peak
-                    if d_name == "right":
+                    if "right" in d_name:
                         w_dx = 2
-                    elif d_name == "left":
+                    elif "left" in d_name:
                         w_dx = -2
                 elif f_idx == 2:
                     w_dy = -lift_mid
-                    if d_name == "right":
+                    if "right" in d_name:
                         w_dx = 1
-                    elif d_name == "left":
+                    elif "left" in d_name:
                         w_dx = -1
 
             w_cur = ImageOps.mirror(base_w) if flip_w else base_w
@@ -274,6 +276,18 @@ def animate_combat_4dir(
                     _draw_pixel_arc(vfx_arr, sx, sy, arc_r, -85.0, 15.0, core_rgba, accent_rgba, thickness=thick)
                 elif d_name == "left":
                     _draw_pixel_arc(vfx_arr, sx, sy, arc_r, 165.0, 265.0, core_rgba, accent_rgba, thickness=thick)
+                elif d_name == "down_right":
+                    cy_dr = min(sy, ch - 3 - arc_r)
+                    _draw_pixel_arc(vfx_arr, sx, cy_dr, arc_r, -35.0, 75.0, core_rgba, accent_rgba, thickness=thick)
+                elif d_name == "down_left":
+                    cy_dl = min(sy, ch - 3 - arc_r)
+                    _draw_pixel_arc(vfx_arr, sx, cy_dl, arc_r, 105.0, 215.0, core_rgba, accent_rgba, thickness=thick)
+                elif d_name == "up_right":
+                    cy_ur = max(arc_r + 2, sy - 2)
+                    _draw_pixel_arc(vfx_arr, sx, cy_ur, arc_r, -115.0, -5.0, core_rgba, accent_rgba, thickness=thick)
+                elif d_name == "up_left":
+                    cy_ul = max(arc_r + 2, sy - 2)
+                    _draw_pixel_arc(vfx_arr, sx, cy_ul, arc_r, 185.0, 295.0, core_rgba, accent_rgba, thickness=thick)
                 elif d_name == "down":
                     cy_down = min(sy - 2, ch - 3 - arc_r)
                     _draw_pixel_arc(vfx_arr, cw // 2, cy_down, arc_r, 20.0, 160.0, core_rgba, accent_rgba, thickness=thick)

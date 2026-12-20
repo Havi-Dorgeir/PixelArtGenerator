@@ -38,6 +38,7 @@ from pixelgen.models import (
 from pixelgen.presets import load_style_preset
 from pixelgen.sanitizer import (
     animate_walk_4dir,
+    animate_walk_8dir,
     build_animation_suite,
     sanitize_frames,
     sanitize_spritesheet,
@@ -83,6 +84,10 @@ class AssetRecipe(BaseModel):
     three_d_mode: str = Field(
         default="depth",
         description="3D side-view backend when use_3d=True: 'depth' (Hunyuan3D+Depth) or 'zero123' (Zero123++ v1.2 Reference-Attention)",
+    )
+    num_dirs: int = Field(
+        default=4,
+        description="Number of walk directions in hero_4dir: 4 (cardinal) or 8 (cardinal + 45/135 deg diagonals)",
     )
     palette: PaletteSpec | None = Field(
         default=None, description="Overrides style.default_palette when provided"
@@ -358,13 +363,20 @@ class PipelineRunner:
                 assert best_img is not None
                 return best_img
 
-            back_raw = _pick_best_view("up", back_pose_up, cn_str=0.65, base_seed=recipe.seed)
-            back_raw.save(views_dir / "back_raw.png", format="PNG")
+            back_raw_path = views_dir / "back_raw.png"
+            if back_raw_path.is_file():
+                print(f"Reusing cached 'up' view: {back_raw_path}")
+                back_raw = Image.open(back_raw_path).convert("RGBA")
+            else:
+                back_raw = _pick_best_view("up", back_pose_up, cn_str=0.65, base_seed=recipe.seed)
+                back_raw.save(back_raw_path, format="PNG")
 
             # 2. SIDE VIEW ('right'):
             #    - use_3d + three_d_mode=='zero123': Zero123++ v1.2 Reference-Attention -> low-denoise pixel-art-xl refine
             #    - use_3d + three_d_mode=='depth':   Hunyuan3D-2.0 -> 78-deg 3D Depth + Cross-View Self-Attention
             #    - 2D fallback:                      matched open-crown silhouette guide
+            down_right_raw: Image.Image | None = None
+            up_right_raw: Image.Image | None = None
             if recipe.use_3d and recipe.three_d_mode == "zero123":
                 import httpx as _httpx
                 from pixelgen.zero123 import run_zero123_multiview
@@ -444,105 +456,132 @@ class PipelineRunner:
                 assert best_right is not None
                 right_raw = best_right
                 right_raw.save(views_dir / "right_raw.png", format="PNG")
-            elif recipe.use_3d:
+            elif recipe.use_3d or recipe.num_dirs == 8:
                 from pixelgen.mesh3d import render_mesh_depth_pair
 
                 glb_path = views_dir / f"{recipe.name}.glb"
-                print("Building 3D mesh via Hunyuan3D-2.0 (Image-to-3D)...")
-                mesh_wf = build_hunyuan3d_mesh_workflow(
-                    ref_image_name=ref_up,
-                    seed=recipe.seed,
-                    filename_prefix=f"pixelgen_3d/{recipe.name}",
-                )
-                client.run_workflow_for_file(mesh_wf, glb_path, max_wait_sec=300.0)
-                print(f"Saved 3D mesh: {glb_path}")
-
-                depth_path, init_path, mask_path = render_mesh_depth_pair(
-                    glb_path,
-                    front_nobg,
-                    azimuth_deg=78.0,  # Slight 3/4 side profile lets curved horns break silhouette cleanly!
-                    depth_save_path=views_dir / "pair_depth_right.png",
-                    init_save_path=views_dir / "pair_init_right.png",
-                    mask_save_path=views_dir / "pair_mask_right.png",
-                    tile_size=640,
-                )
-                depth_up = client.upload_image(depth_path)
-                init_up = client.upload_image(init_path)
-                mask_up = client.upload_image(mask_path)
-
-                init_im = Image.open(init_path).convert("RGBA")
-                tile_sz = init_im.height
-                front_tile_nobg = remove_background_semantic(
-                    np.asarray(init_im.crop((0, 0, tile_sz, tile_sz)), dtype=np.uint8)
-                )
-
-                n_cand = recipe.view_candidates
-                best_right: Image.Image | None = None
-                best_right_score = -1.0
-                cand_rights: list[Image.Image] = []
-
-                for c_idx in range(n_cand):
-                    c_seed = recipe.seed + 100 + c_idx * 17
-                    print(
-                        f"Rendering 3D-Depth Cross-View 'right' candidate {c_idx + 1}/{n_cand} (seed={c_seed})..."
+                if not glb_path.is_file():
+                    print("Building 3D mesh via Hunyuan3D-2.0 (Image-to-3D)...")
+                    mesh_wf = build_hunyuan3d_mesh_workflow(
+                        ref_image_name=ref_up,
+                        seed=recipe.seed,
+                        filename_prefix=f"pixelgen_3d/{recipe.name}",
                     )
-                    pair_img = client.run_workflow(
-                        build_sdxl_depth_turnaround_workflow(
-                            prompt=recipe.prompt,
-                            init_sheet_name=init_up,
-                            mask_sheet_name=mask_up,
-                            depth_sheet_name=depth_up,
-                            ref_image_name=ref_up,
-                            style_preset=style,
-                            seed=c_seed,
-                            steps=recipe.steps,
-                            filename_prefix=f"pixelgen_{recipe.name}_3d_right_c{c_idx}",
-                        )
-                    )[0].convert("RGBA")
-                    pair_img.save(views_dir / f"pair_raw_right_c{c_idx}.png", format="PNG")
-
-                    r_tile = pair_img.crop((tile_sz, 0, tile_sz * 2, tile_sz))
-                    cand_rights.append(r_tile)
-                    r_sc = score_view_candidate(
-                        front_tile_nobg,
-                        remove_background_semantic(np.asarray(r_tile, dtype=np.uint8)),
-                        is_back=False,
-                    )
-                    print(f"   candidate {c_idx + 1}: right score = {r_sc:.3f}")
-                    if r_sc > best_right_score:
-                        best_right_score = r_sc
-                        best_right = r_tile
-
-                if len(cand_rights) > 1:
-                    thumb = 256
-                    strip = Image.new("RGBA", (thumb * len(cand_rights), thumb), (255, 255, 255, 255))
-                    for i, im in enumerate(cand_rights):
-                        strip.paste(im.resize((thumb, thumb), Image.Resampling.NEAREST), (i * thumb, 0))
-                    strip.save(views_dir / "candidates_right.png", format="PNG")
-
-                assert best_right is not None
-                # Match raw canvas scale of 640x640 Side tile to Front Hero's raw canvas height so all 4 directions
-                # share the EXACT same virtual pixel height in sanitize_frames!
-                fbox = _bbox(front_nobg)
-                rbox = _bbox(remove_background_semantic(np.asarray(best_right, dtype=np.uint8)))
-                if fbox is not None and rbox is not None:
-                    fh_raw = max(1, fbox[1] - fbox[0])
-                    rh_raw = max(1, rbox[1] - rbox[0])
-                    # Preserve 3D height ratio (front_tile vs right_tile) while scaling tile_sz -> front_raw canvas
-                    ftbox = _bbox(front_tile_nobg)
-                    ft_h = max(1, (ftbox[1] - ftbox[0])) if ftbox is not None else rh_raw
-                    scale_to_front = fh_raw / ft_h
-                    new_w = max(64, int(round(best_right.width * scale_to_front)))
-                    new_h = max(64, int(round(best_right.height * scale_to_front)))
-                    scaled = best_right.resize((new_w, new_h), Image.Resampling.NEAREST)
-                    canvas_r = Image.new("RGBA", front_raw.size, (255, 255, 255, 255))
-                    ox = (front_raw.width - new_w) // 2
-                    oy = (front_raw.height - new_h) // 2
-                    canvas_r.paste(scaled, (ox, oy))
-                    right_raw = canvas_r
+                    client.run_workflow_for_file(mesh_wf, glb_path, max_wait_sec=300.0)
+                    print(f"Saved 3D mesh: {glb_path}")
                 else:
-                    right_raw = best_right.resize(front_raw.size, Image.Resampling.NEAREST)
-                right_raw.save(views_dir / "right_raw.png", format="PNG")
+                    print(f"Reusing existing 3D mesh: {glb_path}")
+
+                fbox = _bbox(front_nobg)
+
+                def _render_3d_depth_view(
+                    view_name: str, azimuth_deg: float, seed_offset: int, is_back_view: bool = False
+                ) -> Image.Image:
+                    cached_path = views_dir / f"{view_name}_raw.png"
+                    if cached_path.is_file():
+                        print(f"Reusing cached 3D view '{view_name}': {cached_path}")
+                        return Image.open(cached_path).convert("RGBA")
+
+                    # Clear fragmented CUDA cache between views on 8 GB VRAM GPUs
+                    try:
+                        import httpx as _httpx
+                        _httpx.post(
+                            f"{client.base_url}/free",
+                            json={"unload_models": False, "free_memory": True},
+                            timeout=5.0,
+                        )
+                    except Exception:
+                        pass
+
+                    depth_path, init_path, mask_path = render_mesh_depth_pair(
+                        glb_path,
+                        front_nobg,
+                        azimuth_deg=azimuth_deg,
+                        depth_save_path=views_dir / f"pair_depth_{view_name}.png",
+                        init_save_path=views_dir / f"pair_init_{view_name}.png",
+                        mask_save_path=views_dir / f"pair_mask_{view_name}.png",
+                        tile_size=640,
+                    )
+                    depth_up = client.upload_image(depth_path)
+                    init_up = client.upload_image(init_path)
+                    mask_up = client.upload_image(mask_path)
+
+                    init_im = Image.open(init_path).convert("RGBA")
+                    tile_sz = init_im.height
+                    front_tile_nobg = remove_background_semantic(
+                        np.asarray(init_im.crop((0, 0, tile_sz, tile_sz)), dtype=np.uint8)
+                    )
+
+                    n_cand = recipe.view_candidates
+                    best_tile: Image.Image | None = None
+                    best_score = -1.0
+                    cands: list[Image.Image] = []
+
+                    for c_idx in range(n_cand):
+                        c_seed = recipe.seed + seed_offset + c_idx * 17
+                        print(
+                            f"Rendering 3D-Depth Cross-View '{view_name}' ({azimuth_deg:.0f} deg) "
+                            f"candidate {c_idx + 1}/{n_cand} (seed={c_seed})..."
+                        )
+                        pair_img = client.run_workflow(
+                            build_sdxl_depth_turnaround_workflow(
+                                prompt=recipe.prompt,
+                                init_sheet_name=init_up,
+                                mask_sheet_name=mask_up,
+                                depth_sheet_name=depth_up,
+                                ref_image_name=ref_up,
+                                style_preset=style,
+                                seed=c_seed,
+                                steps=recipe.steps,
+                                filename_prefix=f"pixelgen_{recipe.name}_3d_{view_name}_c{c_idx}",
+                            )
+                        )[0].convert("RGBA")
+                        pair_img.save(views_dir / f"pair_raw_{view_name}_c{c_idx}.png", format="PNG")
+
+                        tile = pair_img.crop((tile_sz, 0, tile_sz * 2, tile_sz))
+                        cands.append(tile)
+                        sc = score_view_candidate(
+                            front_tile_nobg,
+                            remove_background_semantic(np.asarray(tile, dtype=np.uint8)),
+                            is_back=is_back_view,
+                        )
+                        print(f"   candidate {c_idx + 1}: {view_name} score = {sc:.3f}")
+                        if sc > best_score:
+                            best_score = sc
+                            best_tile = tile
+
+                    if len(cands) > 1:
+                        thumb = 256
+                        strip = Image.new("RGBA", (thumb * len(cands), thumb), (255, 255, 255, 255))
+                        for i, im in enumerate(cands):
+                            strip.paste(im.resize((thumb, thumb), Image.Resampling.NEAREST), (i * thumb, 0))
+                        strip.save(views_dir / f"candidates_{view_name}.png", format="PNG")
+
+                    assert best_tile is not None
+                    rbox = _bbox(remove_background_semantic(np.asarray(best_tile, dtype=np.uint8)))
+                    if fbox is not None and rbox is not None:
+                        fh_raw = max(1, fbox[1] - fbox[0])
+                        rh_raw = max(1, rbox[1] - rbox[0])
+                        ftbox = _bbox(front_tile_nobg)
+                        ft_h = max(1, (ftbox[1] - ftbox[0])) if ftbox is not None else rh_raw
+                        scale_to_front = fh_raw / ft_h
+                        new_w = max(64, int(round(best_tile.width * scale_to_front)))
+                        new_h = max(64, int(round(best_tile.height * scale_to_front)))
+                        scaled = best_tile.resize((new_w, new_h), Image.Resampling.NEAREST)
+                        canvas_v = Image.new("RGBA", front_raw.size, (255, 255, 255, 255))
+                        ox = (front_raw.width - new_w) // 2
+                        oy = (front_raw.height - new_h) // 2
+                        canvas_v.paste(scaled, (ox, oy))
+                        out_raw = canvas_v
+                    else:
+                        out_raw = best_tile.resize(front_raw.size, Image.Resampling.NEAREST)
+                    out_raw.save(views_dir / f"{view_name}_raw.png", format="PNG")
+                    return out_raw
+
+                right_raw = _render_3d_depth_view("right", 78.0, 100, is_back_view=False)
+                if recipe.num_dirs == 8:
+                    down_right_raw = _render_3d_depth_view("down_right", 42.0, 200, is_back_view=False)
+                    up_right_raw = _render_3d_depth_view("up_right", 138.0, 300, is_back_view=True)
             else:
                 side_guide_path = generate_matched_side_silhouette(
                     front_nobg, views_dir / "guide_right.png"
@@ -551,23 +590,49 @@ class PipelineRunner:
                 right_raw = _pick_best_view("right", right_pose_up, cn_str=0.45, base_seed=recipe.seed + 100)
                 right_raw.save(views_dir / "right_raw.png", format="PNG")
 
-            clean_views, pal_hex = sanitize_frames(
-                [np.asarray(front_raw), np.asarray(back_raw), np.asarray(right_raw)], san_cfg
-            )
-            pal_rgb = _hex_to_rgb_array(pal_hex)
-            all_frames, tags = animate_walk_4dir(
-                clean_views[0],
-                clean_views[1],
-                clean_views[2],
-                palette_rgb=pal_rgb,
-                n_frames=recipe.frames_per_anim,
-                duration_ms=recipe.duration_ms,
-            )
+            if recipe.num_dirs == 8 and down_right_raw is not None and up_right_raw is not None:
+                clean_views, pal_hex = sanitize_frames(
+                    [
+                        np.asarray(front_raw),
+                        np.asarray(back_raw),
+                        np.asarray(right_raw),
+                        np.asarray(down_right_raw),
+                        np.asarray(up_right_raw),
+                    ],
+                    san_cfg,
+                )
+                pal_rgb = _hex_to_rgb_array(pal_hex)
+                all_frames, tags = animate_walk_8dir(
+                    clean_views[0],
+                    clean_views[1],
+                    clean_views[2],
+                    clean_views[3],
+                    clean_views[4],
+                    palette_rgb=pal_rgb,
+                    n_frames=recipe.frames_per_anim,
+                    duration_ms=recipe.duration_ms,
+                )
+                n_rows = 8
+            else:
+                clean_views, pal_hex = sanitize_frames(
+                    [np.asarray(front_raw), np.asarray(back_raw), np.asarray(right_raw)], san_cfg
+                )
+                pal_rgb = _hex_to_rgb_array(pal_hex)
+                all_frames, tags = animate_walk_4dir(
+                    clean_views[0],
+                    clean_views[1],
+                    clean_views[2],
+                    palette_rgb=pal_rgb,
+                    n_frames=recipe.frames_per_anim,
+                    duration_ms=recipe.duration_ms,
+                )
+                n_rows = 4
+
             spec = SpriteSpec(
                 name=recipe.name,
                 frame_count=len(all_frames),
                 grid_cols=recipe.frames_per_anim,
-                grid_rows=4,
+                grid_rows=n_rows,
                 animations=tags,
                 sanitizer=san_cfg,
             )

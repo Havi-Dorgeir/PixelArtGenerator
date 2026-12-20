@@ -68,10 +68,13 @@ def detect_weapon_grip(weapon_rgba: np.ndarray) -> tuple[int, int]:
 
 
 def _direction_for_frame(frame_idx: int, tags: list[AnimationTag]) -> str:
-    """Resolve logical direction ('down', 'up', 'right', 'left') from animation tag names."""
+    """Resolve logical direction ('down', 'up', 'right', 'left', or diagonals) from animation tag names."""
     for tag in tags:
         if tag.from_frame <= frame_idx <= tag.to_frame:
             name = tag.name.lower()
+            for diag in ("down_right", "down_left", "up_right", "up_left"):
+                if diag in name:
+                    return diag
             if "up" in name or "back" in name:
                 return "up"
             if "left" in name:
@@ -122,10 +125,26 @@ def detect_hand_sockets(
             # Side Right: held clearly forward in front of torso & face
             hx = min(w - 1, bx1 + 2)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=False))
-        else:
+        elif direction == "left":
             # Side Left: exact mirror of Side Right
             hx = max(0, bx0 - 2)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=True))
+        elif direction == "down_right":
+            # 3/4 Front-Right: held slightly forward on the right side
+            hx = min(w - 1, bx1 + 1)
+            sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=False))
+        elif direction == "down_left":
+            # 3/4 Front-Left: exact mirror of Front-Right
+            hx = max(0, bx0 - 1)
+            sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=True))
+        elif direction == "up_right":
+            # 3/4 Back-Right: held behind shoulder on the right side
+            hx = min(w - 1, bx1 + 1)
+            sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="back", flip_x=False))
+        else:
+            # 3/4 Back-Left: exact mirror of Back-Right
+            hx = max(0, bx0 - 1)
+            sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="back", flip_x=True))
 
     return sockets
 

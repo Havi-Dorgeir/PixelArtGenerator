@@ -25,8 +25,14 @@ def build_playable_sandbox_html(
     atlas_path = cand_json if cand_json.is_file() else None
 
     sheet_b64 = base64.b64encode(sheet_path.read_bytes()).decode("ascii")
-    im = Image.open(sheet_path)
+    im = Image.open(sheet_path).convert("RGBA")
     sheet_w, sheet_h = im.size
+    import numpy as np
+    arr = np.asarray(im)
+    ys = np.nonzero(arr[..., 3] >= 128)[0]
+    feet_y = int(ys.max()) if len(ys) > 0 else (sheet_h - 1)
+    # Offset from vertical center of sprite to bottom-most foot pixel (+1px so shadow sits under soles, never between legs)
+    feet_offset_px = (feet_y + 1) - (sheet_h / 2.0)
 
     if atlas_path and atlas_path.is_file():
         atlas = json.loads(atlas_path.read_text(encoding="utf-8"))
@@ -49,7 +55,7 @@ def build_playable_sandbox_html(
     title = sheet_path.stem.replace("_sheet", "")
     html_path = out_html or (asset_dir / f"{title}_sandbox.html")
 
-    meta_json = json.dumps({"title": title, "fw": fw, "fh": fh, "tags": tags})
+    meta_json = json.dumps({"title": title, "fw": fw, "fh": fh, "feetOffset": feet_offset_px, "tags": tags})
     html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -90,9 +96,10 @@ def build_playable_sandbox_html(
     <div>Zoom: <b id="hudZoom">4x</b></div>
   </div>
   <div class="controls">
-    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows: Walk &nbsp;|&nbsp;
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows: Walk (8-dir) &nbsp;|&nbsp;
     <kbd>Space</kbd> / Click: Attack / Cast &nbsp;|&nbsp;
-    <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>: Zoom (3x / 4x / 6x)
+    <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>: Zoom &nbsp;|&nbsp;
+    <kbd>T</kbd>: Toggle Shadow
   </div>
 <script>
 const META = {meta_json};
@@ -105,19 +112,31 @@ ctx.imageSmoothingEnabled = false;
 
 const tagMap = {{}};
 for (const t of META.tags) tagMap[t.name.toLowerCase()] = t;
+const has8Dir = !!(tagMap["walk_down_right"] || tagMap["walk_up_right"]);
 
 let x = canvas.width / 2, y = canvas.height / 2;
-let dir = "down", zoom = 4, keys = {{}};
+let dir = "down", zoom = 4, keys = {{}}, showShadow = true;
 let attacking = false, atkFrame = 0, atkTimer = 0;
 let walkTimer = 0, walkIdx = 1;
 
 function resolveTag(prefix, d) {{
-  return tagMap[prefix + "_" + d] || tagMap["cast_" + d] || tagMap["attack_" + d] || tagMap["walk_" + d] || META.tags[0];
+  if (tagMap[prefix + "_" + d]) return tagMap[prefix + "_" + d];
+  // Graceful fallback from 8-dir to 4-dir when viewing a 4-dir sheet
+  if (d.endsWith("_right") && tagMap[prefix + "_right"]) return tagMap[prefix + "_right"];
+  if (d.endsWith("_left") && tagMap[prefix + "_left"]) return tagMap[prefix + "_left"];
+  return tagMap["cast_" + d] || tagMap["attack_" + d] || tagMap["walk_" + d] || META.tags[0];
+}}
+
+function resolveCombatTag(d) {{
+  if (tagMap["attack_" + d]) return tagMap["attack_" + d];
+  if (tagMap["cast_" + d]) return tagMap["cast_" + d];
+  if (d.endsWith("_right")) return tagMap["attack_right"] || tagMap["cast_right"] || null;
+  if (d.endsWith("_left")) return tagMap["attack_left"] || tagMap["cast_left"] || null;
+  return null;
 }}
 
 function triggerAttack() {{
-  const hasCombat = !!(tagMap["attack_" + dir] || tagMap["cast_" + dir]);
-  if (!hasCombat || attacking) return;
+  if (!resolveCombatTag(dir) || attacking) return;
   attacking = true;
   atkFrame = 0;
   atkTimer = 0;
@@ -130,6 +149,7 @@ window.addEventListener("keydown", e => {{
     e.preventDefault();
   }}
   if (c === "Space") triggerAttack();
+  if (c === "KeyT") showShadow = !showShadow;
   if (c === "Digit1" || c === "Numpad1") zoom = 3;
   if (c === "Digit2" || c === "Numpad2") zoom = 4;
   if (c === "Digit3" || c === "Numpad3") zoom = 6;
@@ -154,8 +174,13 @@ function loop(now) {{
     const speed = 150;
     x = Math.max(48, Math.min(canvas.width - 48, x + (vx / len) * speed * dt));
     y = Math.max(48, Math.min(canvas.height - 48, y + (vy / len) * speed * dt));
-    if (Math.abs(vx) >= Math.abs(vy)) dir = vx > 0 ? "right" : "left";
-    else dir = vy > 0 ? "down" : "up";
+    if (has8Dir && vx !== 0 && vy !== 0) {{
+      dir = (vy > 0 ? "down_" : "up_") + (vx > 0 ? "right" : "left");
+    }} else if (Math.abs(vx) >= Math.abs(vy)) {{
+      dir = vx > 0 ? "right" : "left";
+    }} else {{
+      dir = vy > 0 ? "down" : "up";
+    }}
     walkTimer += dt;
     if (walkTimer >= 0.14) {{ walkTimer = 0; walkIdx = (walkIdx + 1) % 4; }}
   }} else if (!attacking) {{
@@ -166,7 +191,7 @@ function loop(now) {{
   let frameNum = activeTag.from + (walkIdx % Math.max(1, activeTag.to - activeTag.from + 1));
 
   if (attacking) {{
-    activeTag = tagMap["attack_" + dir] || tagMap["cast_" + dir] || activeTag;
+    activeTag = resolveCombatTag(dir) || activeTag;
     const count = Math.max(1, activeTag.to - activeTag.from + 1);
     atkTimer += dt;
     if (atkTimer >= 0.085) {{
@@ -189,11 +214,13 @@ function loop(now) {{
     ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(canvas.width, gy); ctx.stroke();
   }}
 
-  // Soft ground contact ellipse
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + (META.fh * zoom) * 0.44, 14 * zoom / 2, 5 * zoom / 2, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Ground contact shadow placed strictly under the soles (feetOffset), never between legs
+  if (showShadow) {{
+    ctx.fillStyle = "rgba(0,0,0,0.32)";
+    ctx.beginPath();
+    ctx.ellipse(x, Math.round(y + META.feetOffset * zoom), 12 * zoom / 2, 3 * zoom / 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }}
 
   if (img.complete) {{
     const dw = META.fw * zoom, dh = META.fh * zoom;

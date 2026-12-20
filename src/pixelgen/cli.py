@@ -134,6 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     w4.add_argument("--candidates", type=int, default=3, help="Candidates per view to auto-score & pick best (default: 3)")
     w4.add_argument("--use-3d", action="store_true", help="Enable 3D-guided side profiles")
     w4.add_argument(
+        "--dirs",
+        type=int,
+        choices=(4, 8),
+        default=4,
+        help="4 (cardinal) or 8 (cardinal + 45/135 deg 3D-guided diagonals)",
+    )
+    w4.add_argument(
         "--3d-mode",
         dest="three_d_mode",
         choices=("depth", "zero123"),
@@ -315,8 +322,9 @@ def main(argv: list[str] | None = None) -> int:
             size=args.size,
             frames_per_anim=args.frames,
             view_candidates=args.candidates,
-            use_3d=args.use_3d,
+            use_3d=args.use_3d or (args.dirs == 8),
             three_d_mode=args.three_d_mode,
+            num_dirs=args.dirs,
             palette=_parse_palette_args(args),
             outline=OutlineMode(args.outline) if args.outline else None,
             seed=args.seed,
@@ -416,7 +424,14 @@ def main(argv: list[str] | None = None) -> int:
                 lname = t.name.lower()
                 # Use frame 1 (neutral stance) when tag has >=2 frames, else from_frame
                 mid_idx = min(t.to_frame, t.from_frame + (1 if (t.to_frame - t.from_frame) >= 1 else 0))
-                if "up" in lname or "back" in lname:
+                matched_diag = None
+                for diag in ("down_right", "down_left", "up_right", "up_left"):
+                    if diag in lname:
+                        matched_diag = diag
+                        break
+                if matched_diag:
+                    base_views[matched_diag] = char_frames[mid_idx]
+                elif "up" in lname or "back" in lname:
                     base_views["up"] = char_frames[mid_idx]
                 elif "left" in lname:
                     base_views["left"] = char_frames[mid_idx]

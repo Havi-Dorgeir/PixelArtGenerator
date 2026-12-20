@@ -314,6 +314,61 @@ def animate_walk_4dir(
     return all_frames, tags
 
 
+def animate_walk_8dir(
+    front_sprite: Image.Image,
+    back_sprite: Image.Image,
+    right_sprite: Image.Image,
+    down_right_sprite: Image.Image,
+    up_right_sprite: Image.Image,
+    palette_rgb: np.ndarray | None = None,
+    step_lift_px: int = 2,
+    stride_px: int = 3,
+    body_bob_px: int = 1,
+    n_frames: int = 4,
+    duration_ms: int = 150,
+) -> tuple[list[Image.Image], list[AnimationTag]]:
+    """Assemble a unified 8-directional walk spritesheet (4 cardinal + 4 diagonal 3/4 views)."""
+    cardinal_frames, cardinal_tags = animate_walk_4dir(
+        front_sprite=front_sprite,
+        back_sprite=back_sprite,
+        right_sprite=right_sprite,
+        palette_rgb=palette_rgb,
+        step_lift_px=step_lift_px,
+        stride_px=stride_px,
+        body_bob_px=body_bob_px,
+        n_frames=n_frames,
+        duration_ms=duration_ms,
+    )
+    diag_stride = max(2, stride_px - 1)
+    walk_dr = animate_walk_side(
+        down_right_sprite,
+        palette_rgb=palette_rgb,
+        stride_px=diag_stride,
+        step_lift_px=max(1, step_lift_px - 1),
+        body_bob_px=body_bob_px,
+        n_frames=n_frames,
+    )
+    walk_dl = [ImageOps.mirror(f) for f in walk_dr]
+    walk_ur = animate_walk_side(
+        up_right_sprite,
+        palette_rgb=palette_rgb,
+        stride_px=diag_stride,
+        step_lift_px=max(1, step_lift_px - 1),
+        body_bob_px=body_bob_px,
+        n_frames=n_frames,
+    )
+    walk_ul = [ImageOps.mirror(f) for f in walk_ur]
+
+    all_frames = cardinal_frames + walk_dr + walk_dl + walk_ur + walk_ul
+    tags = list(cardinal_tags) + [
+        AnimationTag(name="walk_down_right", from_frame=4 * n_frames, to_frame=5 * n_frames - 1, duration_ms=duration_ms),
+        AnimationTag(name="walk_down_left", from_frame=5 * n_frames, to_frame=6 * n_frames - 1, duration_ms=duration_ms),
+        AnimationTag(name="walk_up_right", from_frame=6 * n_frames, to_frame=7 * n_frames - 1, duration_ms=duration_ms),
+        AnimationTag(name="walk_up_left", from_frame=7 * n_frames, to_frame=8 * n_frames - 1, duration_ms=duration_ms),
+    ]
+    return all_frames, tags
+
+
 def animate_idle(base_sprite: Image.Image, n_frames: int = 2) -> list[Image.Image]:
     """Subtle 1px breathing idle animation (feet rock-solid on ground, upper torso/head breathes)."""
     arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
