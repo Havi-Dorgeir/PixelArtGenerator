@@ -715,13 +715,91 @@ def test_seamless_tileset_autotile_and_sandbox_floor(tmp_path: Path) -> None:
     demo = render_tileset_demo_map(sheet, tile_size=32, scale=2)
     assert demo.size == (8 * 32 * 2, 6 * 32 * 2)
 
-    # 4. Sandbox HTML must embed tileset when tileset_dir is provided
+    # 4. Sandbox HTML must embed tileset AND Y-sorted props when provided
     tdir = tmp_path / "ts"
     tdir.mkdir()
     sheet.save(tdir / "demo_tileset.png")
+    pdir = tmp_path / "props"
+    pdir.mkdir()
+    Image.new("RGBA", (32, 32), (120, 80, 40, 255)).save(pdir / "crate_sheet.png")
     cdir = tmp_path / "hero"
     cdir.mkdir()
     Image.new("RGBA", (64 * 4, 64), (80, 120, 200, 255)).save(cdir / "hero_sheet.png")
-    html_p = build_playable_sandbox_html(cdir, tileset_dir=tdir)
+    html_p = build_playable_sandbox_html(cdir, tileset_dir=tdir, props_dir=pdir)
     txt = html_p.read_text(encoding="utf-8")
     assert "const hasTileset = true;" in txt and "MAP_LAYOUT" in txt
+    assert "const PROPS =" in txt and "drawables.sort" in txt and '"crate"' in txt
+
+
+def test_animated_flame_loop_invariants_and_glow_prop(tmp_path: Path) -> None:
+    from pixelgen.sandbox import build_playable_sandbox_html
+    from pixelgen.sanitizer import animate_flame, build_animation_suite
+
+    # Synthetic 32x32 standing torch: brown wooden handle (y=16..30), orange-yellow flame (y=5..15)
+    torch = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(torch)
+    d.rectangle([14, 16, 17, 30], fill=(90, 55, 30, 255))     # handle
+    d.rectangle([12, 11, 19, 15], fill=(220, 95, 25, 255))    # outer flame
+    d.rectangle([14, 6, 17, 13], fill=(255, 220, 90, 255))    # bright flame core
+
+    allowed = {(90, 55, 30), (220, 95, 25), (255, 220, 90)}
+    frames, tags = build_animation_suite(torch, ["flame"])
+    assert len(frames) == 6 and tags[0].name == "flame"
+
+    base_arr = np.asarray(torch)
+    diffs = 0
+    for f in frames:
+        arr = np.asarray(f)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}, "Flame must preserve binary alpha"
+        # Handle bottom (y=20..30) must stay 100% frozen across all 6 frames!
+        assert np.array_equal(arr[20:31, :, :], base_arr[20:31, :, :]), "Torch handle must not morph!"
+        opaque = arr[arr[..., 3] == 255, :3]
+        for rgb in np.unique(opaque, axis=0):
+            assert tuple(int(v) for v in rgb) in allowed, f"Flame invented off-palette color: {rgb}"
+        if not np.array_equal(arr, base_arr):
+            diffs += 1
+    assert diffs >= 4, "Flame frames must visibly animate across the 6-frame loop"
+
+    # Multi-frame torch prop in sandbox must be auto-detected with frames=6 and glow=True
+    pdir = tmp_path / "props"
+    pdir.mkdir()
+    strip = Image.new("RGBA", (32 * 6, 32), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        strip.paste(f, (i * 32, 0))
+    strip.save(pdir / "standing_torch_sheet.png")
+    cdir = tmp_path / "hero"
+    cdir.mkdir()
+    Image.new("RGBA", (64, 64), (80, 120, 200, 255)).save(cdir / "hero_sheet.png")
+    html_p = build_playable_sandbox_html(cdir, props_dir=pdir)
+    txt = html_p.read_text(encoding="utf-8")
+    assert '"frames": 6' in txt and '"glow": true' in txt
+
+
+def test_animated_fireflies_jar_invariants() -> None:
+    from pixelgen.sanitizer import build_animation_suite
+
+    # Synthetic 36x36 glass jar: brown cork lid (y=4..10), dark glass body (y=11..32), yellow firefly dot
+    jar = Image.new("RGBA", (36, 36), (0, 0, 0, 0))
+    d = ImageDraw.Draw(jar)
+    d.rectangle([13, 4, 22, 10], fill=(130, 85, 45, 255))    # cork lid
+    d.rectangle([8, 11, 27, 32], fill=(35, 58, 72, 255))     # glass interior
+    d.rectangle([16, 18, 17, 19], fill=(255, 230, 110, 255)) # warm bright firefly
+    d.rectangle([19, 22, 20, 23], fill=(230, 170, 60, 255))  # warm mid glow
+
+    allowed = {(130, 85, 45), (35, 58, 72), (255, 230, 110), (230, 170, 60)}
+    frames, tags = build_animation_suite(jar, ["fireflies"])
+    assert len(frames) == 8 and tags[0].name == "fireflies"
+
+    base_arr = np.asarray(jar)
+    unique_frames = set()
+    for f in frames:
+        arr = np.asarray(f)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+        # Cork lid (y=4..10) and outer silhouette must remain 100% pixel-identical!
+        assert np.array_equal(arr[4:11, :, :], base_arr[4:11, :, :]), "Cork lid must stay frozen"
+        assert np.array_equal(arr[..., 3], base_arr[..., 3]), "Fireflies must NEVER escape glass silhouette"
+        opaque = arr[arr[..., 3] == 255, :3]
+        for rgb in np.unique(opaque, axis=0):
+            assert tuple(int(v) for v in rgb) in allowed, f"Fireflies invented off-palette color: {rgb}"
+        unique_frames.add(arr.tobytes())
+    assert len(unique_frames) >= 6, "Fireflies must orbit cleanly across the 8-frame loop"

@@ -2,6 +2,8 @@
 
 from .animator import (
     animate_death,
+    animate_fireflies,
+    animate_flame,
     animate_hit,
     animate_idle,
     animate_walk_4dir,
@@ -37,6 +39,8 @@ __all__ = [
     "HandSocket",
     "animate_combat_4dir",
     "animate_death",
+    "animate_fireflies",
+    "animate_flame",
     "animate_hit",
     "animate_idle",
     "animate_walk_4dir",

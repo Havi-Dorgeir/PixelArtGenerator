@@ -1,0 +1,55 @@
+# Data-driven batch manifest for AC Valhalla northern forest environment props (unified palette)
+output_dir: output/props_valhalla
+default_style: valhalla_forest
+default_palette:
+  mode: strict
+  base: valhalla_forest_20
+
+assets:
+  - name: wooden_crate
+    mode: static
+    archetype: static_prop
+    outline: black
+    prompt: "top-down 3/4 view sturdy medieval wooden supply crate box with iron corner bands, single isolated game prop, pure white background"
+    size: 32
+    seed: 11
+
+  - name: oak_barrel
+    mode: static
+    archetype: static_prop
+    outline: black
+    prompt: "top-down 3/4 view heavy oak wooden barrel with dark iron hoops, single isolated game prop, pure white background"
+    size: 32
+    seed: 22
+
+  - name: fallen_log
+    mode: static
+    archetype: static_prop
+    outline: black
+    prompt: "top-down 3/4 view fallen mossy hollow wooden tree log lying horizontally with bark texture, single isolated game prop, pure white background"
+    size: 48
+    seed: 33
+
+  - name: wooden_table
+    mode: static
+    archetype: static_prop
+    outline: black
+    prompt: "top-down 3/4 view rustic medieval viking wooden table with four wooden legs and thick planks, single isolated game prop, pure white background"
+    size: 48
+    seed: 44
+
+  - name: mossy_stump
+    mode: static
+    archetype: static_prop
+    outline: black
+    prompt: "top-down 3/4 view old cut tree stump with roots and small green forest moss, single isolated game prop, pure white background"
+    size: 36
+    seed: 55
+
+  - name: runestone_menhir
+    mode: static
+    archetype: static_prop
+    outline: black
+    prompt: "top-down 3/4 view tall standing weathered grey stone nordic runestone monolith boulder with carved runes and moss at base, single isolated game prop, pure white background"
+    size: 48
+    seed: 66

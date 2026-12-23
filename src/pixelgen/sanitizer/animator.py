@@ -494,6 +494,226 @@ def animate_death(
     return frames
 
 
+def animate_flame(
+    base_sprite: Image.Image,
+    palette_rgb: np.ndarray | None = None,
+    n_frames: int = 6,
+) -> list[Image.Image]:
+    """Build a seamless looping pixel-art flame animation (torch, brazier, campfire, candle).
+
+    Hard invariants:
+    - Handle / sconce / bowl stays 100% pixel-frozen (0% morphing).
+    - Flame pixels (auto-detected warm bright region in upper portion) wave smoothly in a
+      periodic sinusoidal loop with height breathing + rising palette-locked 1px embers.
+    - Binary alpha (0 or 255) and 0% off-palette pixels.
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    box = _bbox(arr)
+    if box is None:
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    y0, y1, _x0, _x1 = box
+    h, w = arr.shape[:2]
+    opaque = arr[..., 3] >= 128
+    yy, xx = np.indices((h, w))
+
+    # Detect warm bright flame pixels (orange/yellow/red/white-hot) in upper 62% of sprite
+    ok = srgb_to_oklab(arr[..., :3])
+    L, a_ch, b_ch = ok[..., 0], ok[..., 1], ok[..., 2]
+    flame_cut_y = y0 + max(4, int(round((y1 - y0) * 0.62)))
+    warm_bright = opaque & (yy <= flame_cut_y) & (
+        ((L >= 0.45) & (b_ch >= 0.04))  # yellow / orange / gold flame
+        | ((L >= 0.35) & (a_ch >= 0.06) & (b_ch >= 0.02))  # deep red-orange flame edge
+        | (L >= 0.88)  # white-hot flame core
+    )
+
+    if int(np.sum(warm_bright)) < 4:
+        # Fallback: animate top 45% of opaque sprite if colors are non-standard (e.g. blue magic fire)
+        warm_bright = opaque & (yy <= y0 + max(4, int(round((y1 - y0) * 0.45))))
+
+    f_ys, f_xs = np.nonzero(warm_bright)
+    fy0, fy1 = int(f_ys.min()), int(f_ys.max())
+    fx_center = int(round(float(np.median(f_xs))))
+    flame_h = max(2, fy1 - fy0 + 1)
+
+    # Pick 2 brightest warm ember colors strictly from the flame's actual warm pixels (before attaching dark outline)
+    flame_rgb = arr[warm_bright, :3]
+    flame_ok = srgb_to_oklab(flame_rgb)
+    order = np.argsort(flame_ok[:, 0])
+    core_col = flame_rgb[int(order[-1])]
+    mid_col = flame_rgb[int(order[max(0, int(len(order) * 0.65))])]
+    ember_core = (int(core_col[0]), int(core_col[1]), int(core_col[2]), 255)
+    ember_mid = (int(mid_col[0]), int(mid_col[1]), int(mid_col[2]), 255)
+
+    # Attach any 1px dark outline pixels clinging to the flame above its bowl/base (yy < fy1)
+    # so black outlines wave WITH the fire instead of staying frozen as an empty dark shell!
+    wb_pad = np.pad(warm_bright, 1, mode="constant", constant_values=False)
+    adj_warm = (
+        wb_pad[:-2, :-2] | wb_pad[:-2, 1:-1] | wb_pad[:-2, 2:]
+        | wb_pad[1:-1, :-2] | wb_pad[1:-1, 2:]
+        | wb_pad[2:, :-2] | wb_pad[2:, 1:-1] | wb_pad[2:, 2:]
+    )
+    flame_outline = opaque & (~warm_bright) & (yy < fy1) & (L < 0.25) & adj_warm
+    flame_mask = warm_bright | flame_outline
+    fm_ys = np.nonzero(flame_mask)[0]
+    fy0 = int(fm_ys.min())
+    flame_h = max(2, fy1 - fy0 + 1)
+
+    # Freeze handle/base pixels (everything outside flame_mask, plus bottom 1px of flame base so it stays anchored)
+    static_mask = opaque & (~flame_mask | (yy >= fy1))
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        phase = (2.0 * math.pi * f_idx) / n_frames
+        canvas = np.zeros_like(arr)
+        canvas[static_mask] = arr[static_mask]
+
+        # Subtle periodic vertical breathing at the flame tip (-1..+1px)
+        tip_stretch = int(round(math.sin(phase) * 1.1))
+
+        for y in range(fy0, fy1 + 1):
+            row_xs = np.nonzero(flame_mask[y])[0]
+            if len(row_xs) == 0:
+                continue
+            # t = 0.0 at anchored base (fy1) -> 1.0 at dancing tip (fy0)
+            t = (fy1 - y) / max(1, flame_h)
+            sway_dx = int(round(math.sin(phase + t * 3.2) * (t ** 1.2) * 1.8))
+            lift_dy = int(round(-tip_stretch * (t ** 1.3)))
+            ny = y + lift_dy
+            if not (0 <= ny < h):
+                continue
+            for x in row_xs:
+                nx = int(x) + sway_dx
+                if 0 <= nx < w:
+                    canvas[ny, nx] = arr[y, x]
+                    # Fill 1px vertical stretch seam when flame elongates upward (lift_dy < 0)
+                    if lift_dy < 0 and (ny + 1) < h and canvas[ny + 1, nx, 3] == 0:
+                        canvas[ny + 1, nx] = arr[y, x]
+
+        # 2 seamless looping rising 1px pixel embers (modulo n_frames for exact loop!)
+        for e_id, (x_off, phase_off) in enumerate(((-2, 0), (2, n_frames // 2))):
+            prog = ((f_idx + phase_off) % n_frames) / max(1, n_frames)
+            if prog < 0.85:
+                ey = int(round(fy0 - 1 - prog * max(3, min(7, flame_h // 2 + 2))))
+                ex = int(round(fx_center + x_off + math.sin(phase + e_id * 2.1 + prog * 4.0) * 1.5))
+                if 0 <= ey < h and 0 <= ex < w and canvas[ey, ex, 3] == 0:
+                    canvas[ey, ex] = ember_core if prog < 0.45 else ember_mid
+
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
+def animate_fireflies(
+    base_sprite: Image.Image,
+    palette_rgb: np.ndarray | None = None,
+    n_frames: int = 8,
+) -> list[Image.Image]:
+    """Build a seamless looping firefly-jar animation (frozen glass jar + orbiting glowing fireflies).
+
+    Hard invariants:
+    - Glass jar, cork lid, specular streaks, and dark outline stay 100% frozen (0% morphing).
+    - Static baked firefly dots inside the glass chamber are cleaned to local glass tone, then
+      4 fireflies orbit along closed Lissajous paths strictly inside the interior glass mask
+      with out-of-phase pulsing glow strictly sampled from the sprite's own palette.
+    - Binary alpha (0 or 255) and 0% off-palette pixels.
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    box = _bbox(arr)
+    if box is None:
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    y0, y1, x0, x1 = box
+    h, w = arr.shape[:2]
+    sh = max(1, y1 - y0)
+    opaque = arr[..., 3] >= 128
+    yy, xx = np.indices((h, w))
+
+    # Build strict interior glass chamber mask: eroded 3px inward from silhouette, below cork lid (~28%..88% height)
+    from PIL import ImageFilter
+
+    mask_u8 = np.where(opaque, 255, 0).astype(np.uint8)
+    eroded = np.asarray(Image.fromarray(mask_u8, mode="L").filter(ImageFilter.MinFilter(5)), dtype=np.uint8) > 128
+    chamber_y0 = y0 + max(3, int(round(sh * 0.28)))
+    chamber_y1 = y0 + max(chamber_y0 + 3, int(round(sh * 0.88)))
+    chamber_mask = eroded & (yy >= chamber_y0) & (yy <= chamber_y1)
+    if int(np.sum(chamber_mask)) < 9:
+        chamber_mask = opaque & (yy >= chamber_y0) & (yy <= chamber_y1)
+    if int(np.sum(chamber_mask)) < 4:
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    # Extract brightest warm firefly core & mid-glow colors strictly from sprite/palette
+    pal = palette_rgb if (palette_rgb is not None and len(palette_rgb) > 0) else np.unique(arr[opaque, :3], axis=0)
+    pal_ok = srgb_to_oklab(pal)
+    # Score warm glowing colors (high L + positive b = yellow/gold/lime glow)
+    glow_score = pal_ok[:, 0] + 1.4 * np.maximum(0.0, pal_ok[:, 2])
+    glow_order = np.argsort(glow_score)
+    core_rgb = pal[int(glow_order[-1])]
+    mid_rgb = pal[int(glow_order[max(0, len(glow_order) - 2)])]
+    core_rgba = (int(core_rgb[0]), int(core_rgb[1]), int(core_rgb[2]), 255)
+    mid_rgba = (int(mid_rgb[0]), int(mid_rgb[1]), int(mid_rgb[2]), 255)
+
+    # Clean static baked firefly dots inside the chamber to the median interior glass color
+    # so old static dots don't stay frozen while animated fireflies fly around!
+    clean_jar = arr.copy()
+    ok = srgb_to_oklab(arr[..., :3])
+    static_dots = chamber_mask & (ok[..., 0] >= 0.72) & (ok[..., 2] >= 0.05)
+    glass_only = chamber_mask & ~static_dots
+    if np.any(static_dots) and np.any(glass_only):
+        glass_rgb = arr[glass_only, :3]
+        glass_ok = srgb_to_oklab(glass_rgb)
+        med_ok = np.median(glass_ok, axis=0)
+        glass_fill = glass_rgb[int(np.argmin(np.sum((glass_ok - med_ok[None, :]) ** 2, axis=-1)))]
+        clean_jar[static_dots, :3] = glass_fill
+
+    c_ys, c_xs = np.nonzero(chamber_mask)
+    cy_min, cy_max = int(c_ys.min()), int(c_ys.max())
+    cx_min, cx_max = int(c_xs.min()), int(c_xs.max())
+    cy_mid = 0.5 * (cy_min + cy_max)
+    cx_mid = 0.5 * (cx_min + cx_max)
+    rx = max(1.5, (cx_max - cx_min) * 0.38)
+    ry = max(1.5, (cy_max - cy_min) * 0.36)
+
+    # 4 closed-orbit Lissajous fireflies: (freq_x, freq_y, phase_x, phase_y, pulse_phase, scale_r)
+    orbits = (
+        (1, 2, 0.0, 0.4, 0.0, 0.95),
+        (2, 1, 1.8, 2.2, 1.6, 0.85),
+        (1, 1, 3.5, 0.9, 3.1, 0.70),
+        (2, 2, 4.9, 3.7, 4.7, 0.55),
+    )
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        theta = (2.0 * math.pi * f_idx) / n_frames
+        canvas = clean_jar.copy()
+
+        for fx_f, fy_f, ph_x, ph_y, ph_p, r_sc in orbits:
+            px = int(round(cx_mid + math.sin(theta * fx_f + ph_x) * rx * r_sc))
+            py = int(round(cy_mid + math.cos(theta * fy_f + ph_y) * ry * r_sc))
+            # Clamp strictly inside chamber_mask so a firefly NEVER escapes the glass walls
+            px = max(cx_min, min(cx_max, px))
+            py = max(cy_min, min(cy_max, py))
+            if not chamber_mask[py, px]:
+                # Snap to nearest valid interior glass pixel
+                dists = (c_xs - px) ** 2 + (c_ys - py) ** 2
+                ni = int(np.argmin(dists))
+                px, py = int(c_xs[ni]), int(c_ys[ni])
+
+            pulse = 0.5 + 0.5 * math.sin(theta + ph_p)
+            if pulse >= 0.58:
+                # Peak brightness: 1px bright core + 4-connected warm glow halo (strictly inside glass!)
+                for ny, nx in ((py - 1, px), (py + 1, px), (py, px - 1), (py, px + 1)):
+                    if 0 <= ny < h and 0 <= nx < w and chamber_mask[ny, nx]:
+                        canvas[ny, nx] = mid_rgba
+                canvas[py, px] = core_rgba
+            elif pulse >= 0.22:
+                canvas[py, px] = core_rgba
+            else:
+                canvas[py, px] = mid_rgba
+
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
 def build_animation_suite(
     base_sprite: Image.Image,
     animations: list[str],
@@ -525,8 +745,14 @@ def build_animation_suite(
         elif key == "death":
             seq = animate_death(base_sprite, palette_rgb=palette_rgb)
             dur = 120
+        elif key == "flame":
+            seq = animate_flame(base_sprite, palette_rgb=palette_rgb, n_frames=6)
+            dur = 110
+        elif key == "fireflies":
+            seq = animate_fireflies(base_sprite, palette_rgb=palette_rgb, n_frames=8)
+            dur = 130
         else:
-            raise ValueError(f"Unknown procedural animation '{anim_name}'. Valid: idle, walk, hit, death")
+            raise ValueError(f"Unknown procedural animation '{anim_name}'. Valid: idle, walk, hit, death, flame, fireflies")
 
         all_frames.extend(seq)
         tags.append(

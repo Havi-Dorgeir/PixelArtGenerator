@@ -218,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("play", help="Generate a self-contained HTML5 WASD + Space combat sandbox for any exported asset")
     pl.add_argument("asset_dir", type=Path, help="Exported character directory containing *_sheet.png and *.json")
     pl.add_argument("--tileset", type=Path, default=None, help="Optional exported tileset directory to render as the live RPG floor")
+    pl.add_argument("--props", type=Path, default=None, help="Optional directory containing exported prop *_sheet.png files (Y-sorted)")
     pl.add_argument("--out", type=Path, default=None, help="Optional output .html path")
     pl.add_argument("--open", dest="open_browser", action="store_true", help="Open sandbox.html in default browser")
 
@@ -626,7 +627,9 @@ def main(argv: list[str] | None = None) -> int:
         import webbrowser
         from pixelgen.sandbox import build_playable_sandbox_html
 
-        html_path = build_playable_sandbox_html(args.asset_dir, out_html=args.out, tileset_dir=args.tileset)
+        html_path = build_playable_sandbox_html(
+            args.asset_dir, out_html=args.out, tileset_dir=args.tileset, props_dir=args.props
+        )
         print(f"Playable Sandbox:  {html_path}")
         if args.open_browser:
             webbrowser.open(html_path.as_uri())

@@ -65,8 +65,21 @@ def build_sdxl_pixel_sheet_workflow(
     seed = params.seed if params.seed is not None else random.randint(1, 2**31 - 1)
 
     framed_prompt = arch.prompt_framing.format(prompt=params.prompt)
-    full_positive = f"{style.prompt_prefix}{framed_prompt}, {style.prompt_suffix}"
-    full_negative = f"{style.negative_prompt}, {arch.extra_negative}"
+    if arch.name == "static_prop":
+        # Omit biome landscape prompt_prefix (e.g. 'misty forest, grass, stones') so props stay a SINGLE isolated object
+        full_positive = (
+            f"pixel art, ONE single isolated centered 16-bit RPG game prop of {params.prompt}, "
+            f"single standalone object only, large centered on pure solid white background, "
+            f"crisp 16-bit pixel clusters, clean dark pixel outline, no ground, no scene"
+        )
+        full_negative = (
+            f"multiple objects, collection, set of items, sprite sheet, tileset, collage, grid, "
+            f"forest, landscape, ground, grass patch, scene, background, tiny scattered items, "
+            f"sticker, white border, drop shadow, floor shadow, {style.negative_prompt}, {arch.extra_negative}"
+        )
+    else:
+        full_positive = f"{style.prompt_prefix}{framed_prompt}, {style.prompt_suffix}"
+        full_negative = f"{style.negative_prompt}, {arch.extra_negative}"
 
     workflow: dict[str, dict] = {}
     model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)

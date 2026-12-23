@@ -12,11 +12,10 @@ def build_playable_sandbox_html(
     asset_dir: Path,
     out_html: Path | None = None,
     tileset_dir: Path | None = None,
+    props_dir: Path | None = None,
 ) -> Path:
-    """Generate a self-contained `sandbox.html` with embedded spritesheet & JSON atlas.
-
-    Supports WASD/Arrows for 4/8-directional walking, Space/Click for combat (`attack_*` / `cast_*`),
-    and an optional embedded seamless 3x3 autotile floor (`tileset_dir`).
+    """Generate a self-contained `sandbox.html` with embedded spritesheet, JSON atlas,
+    optional seamless 3x3 autotile floor (`tileset_dir`), and Y-sorted environment props (`props_dir`).
     """
     asset_dir = asset_dir.resolve()
     sheets = sorted(asset_dir.glob("*_sheet.png"))
@@ -68,9 +67,51 @@ def build_playable_sandbox_html(
             t_im = Image.open(t_path)
             tile_sz = max(8, t_im.width // 4)
 
+    props_data: list[dict] = []
+    if props_dir is not None:
+        pdir = props_dir.resolve()
+        prop_pngs = sorted(pdir.rglob("*_sheet.png")) if pdir.is_dir() else ([pdir] if pdir.is_file() else [])
+        # Scatter props around the arena edges & courtyard corners so center stays clear for walking
+        spots = [
+            (130, 120), (590, 115), (140, 365), (585, 355),
+            (310, 105), (455, 385), (215, 250), (520, 225),
+        ]
+        for idx, pp in enumerate(prop_pngs[: len(spots)]):
+            pim = Image.open(pp).convert("RGBA")
+            pw, ph = pim.size
+            # Detect multi-frame horizontal prop strip (e.g. 6-frame looping animated torch!)
+            n_pf = max(1, pw // ph) if (pw >= ph * 2 and pw % ph == 0) else 1
+            pfw = pw // n_pf
+            parr = np.asarray(pim.crop((0, 0, pfw, ph)))
+            pys = np.nonzero(parr[..., 3] >= 128)[0]
+            p_feet = int(pys.max()) + 1 if len(pys) > 0 else ph
+            px, py = spots[idx]
+            pname = pp.stem.replace("_sheet", "")
+            props_data.append(
+                {
+                    "name": pname,
+                    "w": pfw,
+                    "h": ph,
+                    "frames": n_pf,
+                    "glow": n_pf > 1 or any(k in pname.lower() for k in ("torch", "fire", "flame", "brazier", "lantern", "jar")),
+                    "feetOffset": p_feet - (ph / 2.0),
+                    "x": px,
+                    "y": py,
+                    "b64": base64.b64encode(pp.read_bytes()).decode("ascii"),
+                }
+            )
+
     meta_json = json.dumps(
-        {"title": title, "fw": fw, "fh": fh, "feetOffset": feet_offset_px, "tileSize": tile_sz, "tags": tags}
+        {
+            "title": title,
+            "fw": fw,
+            "fh": fh,
+            "feetOffset": feet_offset_px,
+            "tileSize": tile_sz,
+            "tags": tags,
+        }
     )
+    props_json = json.dumps(props_data)
     html = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -114,10 +155,16 @@ def build_playable_sandbox_html(
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows: Walk (8-dir) &nbsp;|&nbsp;
     <kbd>Space</kbd> / Click: Attack / Cast &nbsp;|&nbsp;
     <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>: Zoom &nbsp;|&nbsp;
-    <kbd>T</kbd>: Toggle Shadow
+    <kbd>T</kbd>: Shadow &nbsp;|&nbsp;
+    <kbd>P</kbd>: Props
   </div>
 <script>
 const META = {meta_json};
+const PROPS = {props_json}.map(p => {{
+  const pi = new Image();
+  pi.src = "data:image/png;base64," + p.b64;
+  return {{ ...p, img: pi }};
+}});
 const img = new Image();
 img.src = "data:image/png;base64,{sheet_b64}";
 const tileImg = new Image();
@@ -144,7 +191,7 @@ for (const t of META.tags) tagMap[t.name.toLowerCase()] = t;
 const has8Dir = !!(tagMap["walk_down_right"] || tagMap["walk_up_right"]);
 
 let x = canvas.width / 2, y = canvas.height / 2;
-let dir = "down", zoom = 4, keys = {{}}, showShadow = true;
+let dir = "down", zoom = 4, keys = {{}}, showShadow = true, showProps = true;
 let attacking = false, atkFrame = 0, atkTimer = 0;
 let walkTimer = 0, walkIdx = 1;
 
@@ -179,6 +226,7 @@ window.addEventListener("keydown", e => {{
   }}
   if (c === "Space") triggerAttack();
   if (c === "KeyT") showShadow = !showShadow;
+  if (c === "KeyP") showProps = !showProps;
   if (c === "Digit1" || c === "Numpad1") zoom = 3;
   if (c === "Digit2" || c === "Numpad2") zoom = 4;
   if (c === "Digit3" || c === "Numpad3") zoom = 6;
@@ -256,19 +304,66 @@ function loop(now) {{
     }}
   }}
 
-  // Ground contact shadow placed strictly under the soles (feetOffset), never between legs
-  if (showShadow) {{
-    ctx.fillStyle = "rgba(0,0,0,0.32)";
-    ctx.beginPath();
-    ctx.ellipse(x, Math.round(y + META.feetOffset * zoom), 12 * zoom / 2, 3 * zoom / 2, 0, 0, Math.PI * 2);
-    ctx.fill();
+  // Build Y-sorted draw queue (player + environment props) so hero walks behind & in front of tables/crates/logs!
+  const drawables = [];
+  const playerFootY = Math.round(y + META.feetOffset * zoom);
+  drawables.push({{
+    sortY: playerFootY,
+    draw: () => {{
+      if (showShadow) {{
+        ctx.fillStyle = "rgba(0,0,0,0.32)";
+        ctx.beginPath();
+        ctx.ellipse(x, playerFootY, 12 * zoom / 2, 3 * zoom / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }}
+      if (img.complete) {{
+        const dw = META.fw * zoom, dh = META.fh * zoom;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, frameNum * META.fw, 0, META.fw, META.fh, Math.round(x - dw / 2), Math.round(y - dh / 2), dw, dh);
+      }}
+    }}
+  }});
+
+  if (showProps && PROPS.length > 0) {{
+    const pScale = Math.max(2, Math.round(zoom * 0.75));
+    const propTick = Math.floor(now / 110);
+    for (const p of PROPS) {{
+      const pFootY = Math.round(p.y + p.feetOffset * pScale);
+      const pf = p.frames > 1 ? (propTick % p.frames) : 0;
+      drawables.push({{
+        sortY: pFootY,
+        draw: () => {{
+          if (showShadow) {{
+            ctx.fillStyle = "rgba(0,0,0,0.30)";
+            ctx.beginPath();
+            ctx.ellipse(p.x, pFootY, (p.w * pScale) * 0.36, Math.max(4, pScale * 2.2), 0, 0, Math.PI * 2);
+            ctx.fill();
+          }}
+          if (p.glow) {{
+            const flicker = 0.92 + 0.08 * Math.sin(now * 0.015 + p.x);
+            const r = Math.round(p.h * pScale * 1.15 * flicker);
+            const gx = p.x, gy = Math.round(p.y - p.h * pScale * 0.15);
+            const grad = ctx.createRadialGradient(gx, gy, 2, gx, gy, r);
+            grad.addColorStop(0, "rgba(255, 196, 86, 0.34)");
+            grad.addColorStop(0.5, "rgba(235, 110, 32, 0.14)");
+            grad.addColorStop(1, "rgba(235, 110, 32, 0)");
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(gx, gy, r, 0, Math.PI * 2);
+            ctx.fill();
+          }}
+          if (p.img.complete) {{
+            const dw = p.w * pScale, dh = p.h * pScale;
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(p.img, pf * p.w, 0, p.w, p.h, Math.round(p.x - dw / 2), Math.round(p.y - dh / 2), dw, dh);
+          }}
+        }}
+      }});
+    }}
   }}
 
-  if (img.complete) {{
-    const dw = META.fw * zoom, dh = META.fh * zoom;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, frameNum * META.fw, 0, META.fw, META.fh, Math.round(x - dw / 2), Math.round(y - dh / 2), dw, dh);
-  }}
+  drawables.sort((a, b) => a.sortY - b.sortY);
+  for (const item of drawables) item.draw();
 
   document.getElementById("hudTag").textContent = activeTag.name;
   document.getElementById("hudFrame").textContent = frameNum;
