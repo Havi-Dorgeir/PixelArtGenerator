@@ -9,8 +9,9 @@ sampler: dpmpp_2m
 scheduler: karras
 width: 1024
 height: 1024
-prompt_prefix: "cozy sunlit 16-bit RPG pixel art, warm pastel Stardew Valley palette, charming crisp pixel clusters, soft warm outlines, "
-negative_prompt: "dark horror, gore, blurry, photorealistic, 3d render, gradients, anti-aliased, watermark, text"
+prompt_prefix: "warm sunlit pastel 16-bit RPG pixel art, charming crisp pixel clusters, soft warm outlines, "
+prompt_suffix: "single isolated full-body character centered on pure solid white background"
+negative_prompt: "dark horror, gore, trees, bushes, farm, landscape, tileset, blurry, photorealistic, 3d render, gradients, anti-aliased, watermark, text"
 default_outline: smart
 default_palette:
   mode: strict

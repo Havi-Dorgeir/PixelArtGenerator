@@ -10,6 +10,7 @@ scheduler: karras
 width: 1024
 height: 1024
 prompt_prefix: "classic Game Boy 4-color monochrome pixel art, crisp high-contrast silhouettes, retro handheld sprite, "
+prompt_suffix: "single isolated full-body character centered on pure solid white background"
 negative_prompt: "blurry, smooth gradients, photorealistic, 3d render, anti-aliased, watermark, text"
 default_outline: black
 default_palette:

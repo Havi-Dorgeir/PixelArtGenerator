@@ -1591,6 +1591,9 @@ async function init() {
     .join('');
   const fStyle = document.getElementById('fStyle');
   fStyle.innerHTML = styleOpts;
+  if (metaRes.styles.some(s => s.name === 'snes_topdown')) {
+    fStyle.value = 'snes_topdown';
+  }
   const sideStyle = document.getElementById('sideStyle');
   if (sideStyle) {
     sideStyle.innerHTML = styleOpts;

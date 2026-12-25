@@ -10,6 +10,7 @@ scheduler: karras
 width: 1024
 height: 1024
 prompt_prefix: "retro 8-bit pico-8 fantasy console pixel art, bold vibrant primary colors, chunky readable pixel clusters, "
+prompt_suffix: "single isolated full-body character centered on pure solid white background"
 negative_prompt: "blurry, smooth shading, gradients, photorealistic, 3d render, anti-aliased, soft shadows, watermark, text"
 default_outline: black
 default_palette:
