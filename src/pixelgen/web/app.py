@@ -21,14 +21,30 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from PIL import Image
 
+from pixelgen.aseprite import export_to_aseprite
 from pixelgen.batch import run_batch
 from pixelgen.comfy import ARCHETYPES, ComfyClient
 from pixelgen.config import PALETTES_DIR, PRESETS_DIR, PROJECT_ROOT, PipelineConfig
-from pixelgen.models import BgRemoveMode, OutlineMode, PaletteMode, PaletteSpec
+from pixelgen.models import (
+    AnimationTag,
+    BgRemoveMode,
+    OutlineMode,
+    PaletteMode,
+    PaletteSpec,
+    SanitizerConfig,
+    SpriteSpec,
+)
 from pixelgen.presets import list_style_presets
 from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
 from pixelgen.sandbox import build_playable_sandbox_html
-from pixelgen.sanitizer import generate_normal_map_for_image
+from pixelgen.sanitizer import (
+    VFX_PRESETS,
+    export_animated_gif,
+    generate_normal_map_for_image,
+    generate_parallax_layers,
+    generate_vfx_frames,
+    pack_master_atlas,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 AVAILABLE_ANIMATIONS = [
@@ -320,6 +336,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
                 for a in ARCHETYPES.values()
             ],
             "animations": AVAILABLE_ANIMATIONS,
+            "vfx_presets": list(VFX_PRESETS),
             "outlines": [m.value for m in OutlineMode],
             "palette_modes": [m.value for m in PaletteMode],
             "palettes": sorted(p.stem for p in PALETTES_DIR.glob("*.hex")) if PALETTES_DIR.is_dir() else [],
@@ -665,6 +682,154 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{target.name}.zip"'},
         )
+
+    @app.get("/api/assets/{rel_dir:path}/gif")
+    def api_download_gif(
+        rel_dir: str,
+        tag: str = Query(""),
+        scale: int = Query(6),
+        bg: str = Query("#181620"),
+    ) -> FileResponse:
+        target = _safe_under(cfg.output_dir, rel_dir)
+        if not target.is_dir():
+            raise HTTPException(status_code=404, detail="Asset folder not found")
+        try:
+            gif_path = export_animated_gif(
+                target,
+                tag_name=tag.strip() or None,
+                scale=max(1, min(10, scale)),
+                bg_hex=bg.strip() or None,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return FileResponse(gif_path, media_type="image/gif", filename=gif_path.name)
+
+    @app.post("/api/vfx")
+    def api_vfx(
+        name: str = Form(...),
+        effect: str = Form("explosion"),
+        size: int = Form(48),
+        frames: int = Form(8),
+        palette: str = Form("vampire_32"),
+        seed: int = Form(42),
+    ) -> dict[str, Any]:
+        clean_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", name.strip()).strip("_") or f"vfx_{int(time.time())}"
+        clamped_size = max(16, min(128, size))
+        clamped_frames = max(4, min(16, frames))
+        try:
+            vfx_frames, pal_hex, dur_ms = generate_vfx_frames(
+                effect,
+                size=clamped_size,
+                n_frames=clamped_frames,
+                palette_name=palette,
+                seed=seed,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        spec = SpriteSpec(
+            name=clean_name,
+            frame_count=len(vfx_frames),
+            grid_cols=len(vfx_frames),
+            grid_rows=1,
+            animations=[
+                AnimationTag(
+                    name=effect.strip().lower(),
+                    from_frame=0,
+                    to_frame=len(vfx_frames) - 1,
+                    duration_ms=dur_ms,
+                )
+            ],
+            sanitizer=SanitizerConfig(
+                target_width=clamped_size,
+                target_height=clamped_size,
+                palette_name=palette,
+            ),
+        )
+        res = export_to_aseprite(
+            vfx_frames,
+            pal_hex,
+            spec,
+            cfg,
+            out_dir=cfg.output_dir / clean_name,
+        )
+        rel = res.sheet_png_path.parent.resolve().relative_to(cfg.output_dir.resolve()).as_posix()
+        return {"ok": True, "rel_dir": rel, "name": clean_name}
+
+    @app.post("/api/parallax")
+    def api_parallax(
+        name: str = Form(...),
+        palette: str = Form("gothic_night_16"),
+        width: int = Form(256),
+        height: int = Form(128),
+        seed: int = Form(42),
+    ) -> dict[str, Any]:
+        clean_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", name.strip()).strip("_") or f"parallax_{int(time.time())}"
+        clamped_w = max(64, min(512, width))
+        clamped_h = max(64, min(256, height))
+        try:
+            layers, pal_hex = generate_parallax_layers(
+                palette_name=palette,
+                width=clamped_w,
+                height=clamped_h,
+                seed=seed,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        out_dir = cfg.output_dir / clean_name
+        out_dir.mkdir(parents=True, exist_ok=True)
+        layer_keys = ("layer_0_sky", "layer_1_mountains", "layer_2_forest", "layer_3_foreground")
+        for key in layer_keys:
+            layers[key].save(out_dir / f"{key}.png", format="PNG")
+        layers["preview"].save(out_dir / "parallax_preview.png", format="PNG")
+
+        meta_doc = {
+            "name": clean_name,
+            "palette": palette,
+            "width": clamped_w,
+            "height": clamped_h,
+            "seed": seed,
+            "palette_hex": pal_hex,
+            "layers": [
+                {"name": key, "file": f"{key}.png", "speed": speed}
+                for key, speed in zip(layer_keys, (0.15, 0.35, 0.7, 1.2))
+            ],
+            "preview": "parallax_preview.png",
+        }
+        (out_dir / "parallax.json").write_text(json.dumps(meta_doc, indent=2), encoding="utf-8")
+
+        rel = out_dir.resolve().relative_to(cfg.output_dir.resolve()).as_posix()
+        return {
+            "ok": True,
+            "rel_dir": rel,
+            "name": clean_name,
+            "layers": {k: _file_url(rel, f"{k}.png") for k in layer_keys},
+            "preview_url": _file_url(rel, "parallax_preview.png"),
+        }
+
+    @app.post("/api/pack-atlas")
+    def api_pack_atlas(
+        rel_dirs: str = Form(...),
+        name: str = Form("master_atlas"),
+    ) -> dict[str, Any]:
+        clean_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", name.strip()).strip("_") or "master_atlas"
+        raw_rels = [r.strip() for r in rel_dirs.split(",") if r.strip()]
+        if not raw_rels:
+            raise HTTPException(status_code=400, detail="No asset directories provided")
+        dirs = [_safe_under(cfg.output_dir, r) for r in raw_rels]
+        out_dir = cfg.output_dir / clean_name
+        try:
+            pack_master_atlas(dirs, out_dir, name=clean_name)
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        rel = out_dir.resolve().relative_to(cfg.output_dir.resolve()).as_posix()
+        return {
+            "ok": True,
+            "rel_dir": rel,
+            "atlas_url": _file_url(rel, f"{clean_name}.png"),
+            "json_url": _file_url(rel, f"{clean_name}.json"),
+        }
 
     @app.get("/api/manifests")
     def api_manifests() -> dict[str, Any]:

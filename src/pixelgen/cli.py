@@ -22,7 +22,12 @@ from pixelgen.models import (
 )
 from pixelgen.presets import list_style_presets, load_style_preset
 from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
-from pixelgen.sanitizer import sanitize_spritesheet
+from pixelgen.sanitizer import (
+    VFX_PRESETS,
+    export_animated_gif,
+    pack_master_atlas,
+    sanitize_spritesheet,
+)
 
 
 def _parse_palette_args(args: argparse.Namespace) -> PaletteSpec | None:
@@ -238,6 +243,40 @@ def main(argv: list[str] | None = None) -> int:
     ui.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     ui.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     ui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
+
+    # --- vfx (0-GPU procedural pixel-art VFX spritesheet) ---
+    vfx = sub.add_parser("vfx", help="Generate a deterministic 0-GPU pixel-art VFX spritesheet")
+    vfx.add_argument("effect", choices=VFX_PRESETS, help="VFX preset effect name")
+    vfx.add_argument("--name", required=True)
+    vfx.add_argument("--size", type=int, default=48, help="Square frame size in pixels (default: 48)")
+    vfx.add_argument("--frames", type=int, default=8, help="Number of animation frames (default: 8)")
+    vfx.add_argument("--palette", default="vampire_32", help="Palette name or .hex path (default: vampire_32)")
+    vfx.add_argument("--seed", type=int, default=42)
+    vfx.add_argument("--out-dir", type=Path, default=None)
+
+    # --- parallax (0-GPU seamless 4-layer pixel-art parallax background) ---
+    prx = sub.add_parser("parallax", help="Generate 4 horizontally-seamless pixel-art parallax layers")
+    prx.add_argument("--name", required=True)
+    prx.add_argument("--palette", default="gothic_night_16", help="Palette name or .hex path (default: gothic_night_16)")
+    prx.add_argument("--width", type=int, default=256, help="Layer width in pixels (default: 256)")
+    prx.add_argument("--height", type=int, default=128, help="Layer height in pixels (default: 128)")
+    prx.add_argument("--seed", type=int, default=42)
+    prx.add_argument("--out-dir", type=Path, default=None)
+
+    # --- gif (crisp nearest-neighbor animated GIF exporter) ---
+    gif = sub.add_parser("gif", help="Export a crisp nearest-neighbor animated GIF from an exported asset directory")
+    gif.add_argument("asset_dir", type=Path, help="Exported asset directory containing *_sheet.png and *.json")
+    gif.add_argument("--tag", default=None, help="Animation tag name to export (defaults to first tag or all frames)")
+    gif.add_argument("--scale", type=int, default=6, help="Integer nearest-neighbor scale factor (default: 6)")
+    gif.add_argument("--bg", default="#181620", help="Background hex color or 'transparent' (default: #181620)")
+    gif.add_argument("--out", type=Path, default=None, help="Optional output .gif path")
+
+    # --- pack (master texture atlas shelf-packer) ---
+    pk = sub.add_parser("pack", help="Shelf-pack multiple exported asset directories into a single POT master atlas")
+    pk.add_argument("dirs", type=Path, nargs="+", help="One or more exported asset directories to pack")
+    pk.add_argument("--name", required=True, help="Output master atlas base name")
+    pk.add_argument("--padding", type=int, default=1, help="Transparent pixel padding between frames (default: 1)")
+    pk.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: output/<name>)")
 
     # --- sanitize (offline deterministic re-sanitization) ---
     san = sub.add_parser("sanitize", help="Re-sanitize an existing raw PNG sheet offline")
@@ -503,6 +542,56 @@ def main(argv: list[str] | None = None) -> int:
 
         app = create_app(cfg)
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+        return 0
+
+    if args.command == "vfx":
+        res = runner.generate_vfx(
+            args.effect,
+            args.name,
+            size=args.size,
+            n_frames=args.frames,
+            palette_name=args.palette,
+            seed=args.seed,
+            out_dir=args.out_dir,
+        )
+        _print_result(res)
+        return 0
+
+    if args.command == "parallax":
+        outputs = runner.generate_parallax(
+            args.name,
+            palette_name=args.palette,
+            width=args.width,
+            height=args.height,
+            seed=args.seed,
+            out_dir=args.out_dir,
+        )
+        for kind, path in outputs.items():
+            print(f"Exported {kind:<20}: {path}")
+        return 0
+
+    if args.command == "gif":
+        bg_hex = None if (args.bg and args.bg.lower() in ("none", "transparent")) else args.bg
+        gif_path = export_animated_gif(
+            args.asset_dir,
+            out_path=args.out,
+            tag_name=args.tag,
+            scale=args.scale,
+            bg_hex=bg_hex,
+        )
+        print(f"Exported GIF:      {gif_path}")
+        return 0
+
+    if args.command == "pack":
+        target_dir = (args.out_dir or (cfg.output_dir / args.name)).resolve()
+        outputs = pack_master_atlas(
+            args.dirs,
+            out_dir=target_dir,
+            name=args.name,
+            padding=args.padding,
+        )
+        for kind, path in outputs.items():
+            print(f"Exported {kind:<12}: {path}")
         return 0
 
     if args.command == "sanitize":

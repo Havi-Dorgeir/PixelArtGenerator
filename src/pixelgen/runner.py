@@ -628,6 +628,100 @@ class PipelineRunner:
         manifest_p.write_text(_json.dumps({"name": new_name, "palette_hex": pal_hex}, indent=2), encoding="utf-8")
         return {"sheet": dst_png, "json": dst_json, "dir": target_dir}
 
+    def generate_vfx(
+        self,
+        effect: str,
+        name: str,
+        *,
+        size: int = 48,
+        n_frames: int = 8,
+        palette_name: str = "vampire_32",
+        seed: int = 42,
+        out_dir: Path | None = None,
+    ) -> ExportResult:
+        """Generate a deterministic 0-GPU pixel-art VFX spritesheet and export to Aseprite/PNG/JSON."""
+        from pixelgen.sanitizer import generate_vfx_frames
+
+        target_dir = (out_dir or (self.config.output_dir / name)).resolve()
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        frames, pal_hex, dur = generate_vfx_frames(
+            effect,
+            size=size,
+            n_frames=n_frames,
+            palette_name=palette_name,
+            seed=seed,
+        )
+        spec = SpriteSpec(
+            name=name,
+            frame_count=len(frames),
+            grid_cols=len(frames),
+            grid_rows=1,
+            animations=[
+                AnimationTag(
+                    name=effect,
+                    from_frame=0,
+                    to_frame=len(frames) - 1,
+                    duration_ms=dur,
+                )
+            ],
+            sanitizer=SanitizerConfig(target_width=size, target_height=size),
+        )
+        return export_to_aseprite(frames, pal_hex, spec, self.config, out_dir=target_dir)
+
+    def generate_parallax(
+        self,
+        name: str,
+        *,
+        palette_name: str = "gothic_night_16",
+        width: int = 256,
+        height: int = 128,
+        seed: int = 42,
+        out_dir: Path | None = None,
+    ) -> dict[str, Path]:
+        """Generate 4 horizontally-seamless pixel-art parallax layers, preview, and metadata JSON."""
+        import json as _json
+        from pixelgen.sanitizer import generate_parallax_layers
+
+        target_dir = (out_dir or (self.config.output_dir / name)).resolve()
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        layers, pal_hex = generate_parallax_layers(
+            palette_name=palette_name,
+            width=width,
+            height=height,
+            seed=seed,
+        )
+
+        out_paths: dict[str, Path] = {}
+        layer_files: list[str] = []
+        for k in ("layer_0_sky", "layer_1_mountains", "layer_2_forest", "layer_3_foreground"):
+            p = target_dir / f"{k}.png"
+            layers[k].save(p, format="PNG")
+            out_paths[k] = p
+            layer_files.append(p.name)
+
+        preview_p = target_dir / "parallax_preview.png"
+        layers["preview"].save(preview_p, format="PNG")
+        out_paths["preview"] = preview_p
+
+        json_p = target_dir / "parallax.json"
+        json_p.write_text(
+            _json.dumps(
+                {
+                    "name": name,
+                    "palette_hex": pal_hex,
+                    "width": width,
+                    "height": height,
+                    "layers": layer_files,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        out_paths["json"] = json_p
+        return out_paths
+
     def _export_procedural_hero(
         self,
         raw_img: Image.Image,

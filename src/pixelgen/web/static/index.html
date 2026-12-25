@@ -410,6 +410,10 @@
     grid-template-columns: 440px 1fr;
   }
 
+  .workspace.vfx-mode {
+    grid-template-columns: 350px 1fr;
+  }
+
   .pane {
     display: flex;
     flex-direction: column;
@@ -787,6 +791,7 @@
     <nav class="nav-tabs">
       <button class="px-btn active" id="tabForge" data-i18n="tab_forge" onclick="switchTab('forge')">Forge</button>
       <button class="px-btn" id="tabGallery" data-i18n="tab_gallery" onclick="switchTab('gallery')">Gallery</button>
+      <button class="px-btn" id="tabVfx" data-i18n="tab_vfx" onclick="switchTab('vfx')">VFX &amp; BG</button>
       <button class="px-btn" id="tabBatch" data-i18n="tab_batch" onclick="switchTab('batch')">Batch</button>
       <button class="px-btn" id="tabSandbox" data-i18n="tab_sandbox" onclick="switchTab('sandbox')">Sandbox</button>
     </nav>
@@ -975,9 +980,123 @@
         <button class="px-btn sm" data-filter="character" data-i18n="flt_chars" onclick="setGalleryFilter('character', this)">Chars</button>
         <button class="px-btn sm" data-filter="prop" data-i18n="flt_props" onclick="setGalleryFilter('prop', this)">Props</button>
         <button class="px-btn sm" data-filter="tileset" data-i18n="flt_tilesets" onclick="setGalleryFilter('tileset', this)">Tilesets</button>
+        <button class="px-btn sm amber" id="btnPackAtlas" data-i18n="btn_pack_atlas" onclick="packFilteredAtlas()">📦 Pack Atlas</button>
         <input type="text" id="gallerySearch" placeholder="Search assets..." oninput="renderGallery()" style="max-width:190px; margin-left:auto;" />
       </div>
       <div class="gallery-grid" id="galleryGrid"></div>
+    </section>
+
+    <!-- VFX & PARALLAX LEFT PANE (shown in VFX & BG tab) -->
+    <section class="pane bevel-out hidden" id="vfxPane">
+      <div class="pane-title">
+        <span>PIXEL VFX &amp; PARALLAX (0 GPU)</span>
+        <span class="badge">PROCEDURAL</span>
+      </div>
+      <div class="pane-body">
+        <div style="font-family:var(--font-px); font-size:10px; color:var(--gold);">⚡ PIXEL VFX FORGE (0 GPU)</div>
+        <div class="field">
+          <label>VFX Asset Name</label>
+          <input type="text" id="vfxName" value="fire_explosion" placeholder="vfx_explosion" />
+        </div>
+        <div class="field">
+          <label>Effect Preset</label>
+          <select id="vfxEffect">
+            <option value="explosion">explosion</option>
+            <option value="hit_spark">hit_spark</option>
+            <option value="slash_arc">slash_arc</option>
+            <option value="magic_nova">magic_nova</option>
+            <option value="portal">portal</option>
+            <option value="heal_aura">heal_aura</option>
+            <option value="lightning">lightning</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Size</label>
+            <select id="vfxSize">
+              <option value="32">32 x 32</option>
+              <option value="48" selected>48 x 48</option>
+              <option value="64">64 x 64</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Frames</label>
+            <select id="vfxFrames">
+              <option value="6">6 frames</option>
+              <option value="8" selected>8 frames</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Palette</label>
+            <select id="vfxPalette"></select>
+          </div>
+          <div class="field">
+            <label>Seed</label>
+            <input type="number" id="vfxSeed" value="42" />
+          </div>
+        </div>
+        <button class="px-btn amber" id="btnGenVfx" style="width:100%; padding:9px;" onclick="generateVfx()">
+          ⚡ GENERATE VFX
+        </button>
+
+        <div class="divider" style="margin:6px 0;"></div>
+
+        <div style="font-family:var(--font-px); font-size:10px; color:var(--gold);">🏔 PARALLAX BACKGROUND BUILDER (0 GPU)</div>
+        <div class="field">
+          <label>Background Name</label>
+          <input type="text" id="parName" value="gothic_horizon" placeholder="my_parallax_bg" />
+        </div>
+        <div class="field">
+          <label>Palette</label>
+          <select id="parPalette"></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Width</label>
+            <select id="parWidth">
+              <option value="256" selected>256 px</option>
+              <option value="320">320 px</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Height</label>
+            <select id="parHeight">
+              <option value="128" selected>128 px</option>
+              <option value="160">160 px</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label>Seed</label>
+          <input type="number" id="parSeed" value="42" />
+        </div>
+        <button class="px-btn teal" id="btnGenParallax" style="width:100%; padding:9px;" onclick="generateParallax()">
+          🏔 GENERATE PARALLAX
+        </button>
+      </div>
+    </section>
+
+    <!-- PARALLAX RIGHT PANE (shown in VFX & BG tab) -->
+    <section class="pane bevel-out hidden" id="parallaxPreviewPane">
+      <div class="pane-title">
+        <span>LIVE PARALLAX CANVAS (4 LAYERS)</span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span id="parallaxDimsBadge" class="badge">NO BG</span>
+          <button class="px-btn sm teal" id="btnParallaxToggle" onclick="toggleParallaxScroll()">❚❚ Pause</button>
+        </div>
+      </div>
+      <div class="canvas-stage bg-dark" style="padding:12px;">
+        <canvas id="parallaxCanvas" width="512" height="256" style="image-rendering:pixelated; border:2px solid #120e17; box-shadow:4px 4px 0 rgba(0,0,0,0.45); max-width:100%;"></canvas>
+      </div>
+      <div class="timeline-bar">
+        <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-dim);">
+          <span>SEAMLESS LAYER DOWNLOADS (0.15x · 0.35x · 0.7x · 1.2x)</span>
+          <span id="parallaxStatusInfo">Generate a parallax background to preview scrolling</span>
+        </div>
+        <div id="parallaxLinks" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;"></div>
+      </div>
     </section>
 
     <!-- BATCH LEFT PANE (shown in Batch tab) -->
@@ -1060,6 +1179,7 @@
         <button class="px-btn sm" id="bgDark" onclick="setStageBg('dark')">Dark</button>
         <button class="px-btn sm" id="bgLight" onclick="setStageBg('light')">Light</button>
         <button class="px-btn sm" id="btnGrid" onclick="toggleGrid()">Grid</button>
+        <button class="px-btn sm" id="btnOnion" data-i18n="btn_onion" onclick="toggleOnion()">👻 Onion</button>
         <button class="px-btn sm" id="btnCompare" data-i18n="btn_compare" onclick="toggleCompare()">Compare</button>
         <button class="px-btn sm" id="btnLight" data-i18n="btn_light" onclick="toggleLight()">💡 Light</button>
         <button class="px-btn sm" id="btnPixelFix" data-i18n="btn_fix" onclick="togglePixelFix()">✏ Fix</button>
@@ -1161,8 +1281,9 @@
         <div class="divider"></div>
 
         <div class="field" style="gap:5px;">
-          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:4px;">
+          <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:4px;">
             <button class="px-btn sm" data-i18n="btn_zip" onclick="downloadZip()">⬇ ZIP</button>
+            <button class="px-btn sm teal" data-i18n="btn_gif" onclick="downloadGif()">🎬 GIF</button>
             <button class="px-btn sm" data-i18n="btn_rename" onclick="renameAsset()">✏ Rename</button>
             <button class="px-btn sm" data-i18n="btn_delete" onclick="deleteAsset()">🗑 Delete</button>
           </div>
@@ -1268,6 +1389,7 @@ const state = {
   normalImg: null,
   playing: true,
   showGrid: false,
+  onionSkin: false,
   compareMode: false,
   lightMode: false,
   lightPos: { x: 0.5, y: 0.35 },
@@ -1284,6 +1406,15 @@ const state = {
   uploadFile: null,
   activeJob: null,
   batchJob: null,
+  parallax: {
+    images: [],
+    speeds: [0.15, 0.35, 0.7, 1.2],
+    offset: 0,
+    scrolling: true,
+    width: 256,
+    height: 128,
+    lastTs: 0,
+  },
 };
 
 function log(msg) {
@@ -1323,10 +1454,23 @@ async function init() {
     .map(s => `<option value="${s.name}">${s.name}</option>`)
     .join('');
 
-  // Palette swap list
+  // Palette swap list & VFX/Parallax selectors
+  const palOpts = (metaRes.palettes || []).map(p => `<option value="${p}">${p}</option>`).join('');
   const recPal = document.getElementById('recolorPal');
-  if (recPal && metaRes.palettes) {
-    recPal.innerHTML = metaRes.palettes.map(p => `<option value="${p}">${p}</option>`).join('');
+  if (recPal && palOpts) recPal.innerHTML = palOpts;
+  const vfxPal = document.getElementById('vfxPalette');
+  if (vfxPal && palOpts) {
+    vfxPal.innerHTML = palOpts;
+    if ((metaRes.palettes || []).includes('vampire_32')) vfxPal.value = 'vampire_32';
+  }
+  const parPal = document.getElementById('parPalette');
+  if (parPal && palOpts) {
+    parPal.innerHTML = palOpts;
+    if ((metaRes.palettes || []).includes('gothic_night_16')) parPal.value = 'gothic_night_16';
+  }
+  const vfxEff = document.getElementById('vfxEffect');
+  if (vfxEff && Array.isArray(metaRes.vfx_presets) && metaRes.vfx_presets.length) {
+    vfxEff.innerHTML = metaRes.vfx_presets.map(p => `<option value="${p}">${p}</option>`).join('');
   }
 
   // Anim chips
@@ -1388,25 +1532,30 @@ function switchTab(tab) {
   const ws = document.getElementById('workspace');
   ws.className = 'workspace' + (
     tab === 'gallery' ? ' gallery-mode' :
+    tab === 'vfx' ? ' vfx-mode' :
     tab === 'sandbox' ? ' sandbox-mode' :
     tab === 'batch' ? ' batch-mode' : ''
   );
 
   document.getElementById('tabForge').classList.toggle('active', tab === 'forge');
   document.getElementById('tabGallery').classList.toggle('active', tab === 'gallery');
+  document.getElementById('tabVfx').classList.toggle('active', tab === 'vfx');
   document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
   document.getElementById('tabSandbox').classList.toggle('active', tab === 'sandbox');
 
   document.getElementById('forgePane').classList.toggle('hidden', tab !== 'forge');
   document.getElementById('viewportPane').classList.toggle('hidden', tab !== 'forge');
   document.getElementById('galleryPane').classList.toggle('hidden', tab !== 'gallery');
+  document.getElementById('vfxPane').classList.toggle('hidden', tab !== 'vfx');
+  document.getElementById('parallaxPreviewPane').classList.toggle('hidden', tab !== 'vfx');
   document.getElementById('batchPane').classList.toggle('hidden', tab !== 'batch');
   document.getElementById('batchLogPane').classList.toggle('hidden', tab !== 'batch');
-  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox' || tab === 'batch');
+  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox' || tab === 'batch' || tab === 'vfx');
   document.getElementById('sandboxControlsPane').classList.toggle('hidden', tab !== 'sandbox');
   document.getElementById('sandboxFramePane').classList.toggle('hidden', tab !== 'sandbox');
 
   if (tab === 'gallery') renderGallery();
+  if (tab === 'vfx') renderParallaxCanvas();
   if (tab === 'batch' && state.manifests.length === 0) loadManifests();
 }
 
@@ -1472,19 +1621,23 @@ function populateSelectors() {
 
 function setGalleryFilter(filter, btn) {
   state.galleryFilter = filter;
-  document.querySelectorAll('.gallery-controls button').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.gallery-controls button[data-filter]').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderGallery();
 }
 
-function renderGallery() {
+function _getFilteredGalleryAssets() {
   const q = (document.getElementById('gallerySearch').value || '').toLowerCase();
-  const grid = document.getElementById('galleryGrid');
-  const filtered = state.assets.filter(a => {
+  return state.assets.filter(a => {
     if (state.galleryFilter !== 'all' && a.kind !== state.galleryFilter) return false;
     if (q && !a.name.toLowerCase().includes(q) && !a.rel_dir.toLowerCase().includes(q)) return false;
     return true;
   });
+}
+
+function renderGallery() {
+  const grid = document.getElementById('galleryGrid');
+  const filtered = _getFilteredGalleryAssets();
 
   grid.innerHTML = filtered.map(a => {
     const sel = state.selected && state.selected.id === a.id ? 'selected' : '';
@@ -1650,6 +1803,12 @@ function setStageBg(kind) {
 function toggleGrid() {
   state.showGrid = !state.showGrid;
   document.getElementById('btnGrid').classList.toggle('active', state.showGrid);
+  renderFrame();
+}
+
+function toggleOnion() {
+  state.onionSkin = !state.onionSkin;
+  document.getElementById('btnOnion').classList.toggle('active', state.onionSkin);
   renderFrame();
 }
 
@@ -1854,6 +2013,31 @@ function setupViewportInteractions() {
 const _offDiffuse = document.createElement('canvas');
 const _offNormal = document.createElement('canvas');
 const _offOut = document.createElement('canvas');
+const _offOnion = document.createElement('canvas');
+
+function _frameRectAt(a, idx) {
+  const rects = a.frame_rects || [];
+  return rects[idx] || { x: idx * a.width, y: 0, w: a.width, h: a.height };
+}
+
+function _drawOnionFrame(ctx, img, rect, destW, destH, tintCss) {
+  _offOnion.width = rect.w;
+  _offOnion.height = rect.h;
+  const octx = _offOnion.getContext('2d');
+  octx.imageSmoothingEnabled = false;
+  octx.globalCompositeOperation = 'source-over';
+  octx.clearRect(0, 0, rect.w, rect.h);
+  octx.drawImage(img, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h);
+  octx.globalCompositeOperation = 'source-atop';
+  octx.fillStyle = tintCss;
+  octx.fillRect(0, 0, rect.w, rect.h);
+  octx.globalCompositeOperation = 'source-over';
+  ctx.save();
+  ctx.globalAlpha = 0.28;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(_offOnion, 0, 0, destW, destH);
+  ctx.restore();
+}
 
 function _renderLitCanvas(ctx, canvas, diffImg, normImg, sx, sy, sw, sh, zoom) {
   _offDiffuse.width = sw;
@@ -1992,6 +2176,21 @@ function renderFrame() {
 
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (state.onionSkin && a.frames > 1) {
+    const tag = a.tags?.[state.curTagIdx];
+    const lo = tag && tag.to > tag.from ? tag.from : 0;
+    const hi = tag && tag.to > tag.from ? tag.to : a.frames - 1;
+    const prevIdx = state.curFrame > lo ? state.curFrame - 1 : hi;
+    const nextIdx = state.curFrame < hi ? state.curFrame + 1 : lo;
+    if (prevIdx !== state.curFrame) {
+      _drawOnionFrame(ctx, img, _frameRectAt(a, prevIdx), canvas.width, canvas.height, 'rgba(255, 80, 70, 0.78)');
+    }
+    if (nextIdx !== state.curFrame) {
+      _drawOnionFrame(ctx, img, _frameRectAt(a, nextIdx), canvas.width, canvas.height, 'rgba(65, 225, 255, 0.78)');
+    }
+  }
+
   if (state.pixelFixMode && state.editData) {
     _offOut.width = state.editData.width;
     _offOut.height = state.editData.height;
@@ -2028,6 +2227,14 @@ function animLoop(ts) {
       });
       document.getElementById('frameCounter').textContent = `Frame ${state.curFrame} / ${a.frames - 1}`;
     }
+  }
+  if (state.tab === 'vfx' && state.parallax.images.length === 4 && state.parallax.scrolling) {
+    const dt = state.parallax.lastTs ? Math.min(0.1, (ts - state.parallax.lastTs) / 1000) : 0.016;
+    state.parallax.lastTs = ts;
+    state.parallax.offset += dt * 42;
+    renderParallaxCanvas();
+  } else {
+    state.parallax.lastTs = ts;
   }
   requestAnimationFrame(animLoop);
 }
@@ -2230,6 +2437,162 @@ function downloadZip() {
   a.download = `${state.selected.name}.zip`;
   a.click();
   setStatus(`Downloading ${state.selected.name}.zip...`);
+}
+
+function downloadGif() {
+  if (!state.selected) return;
+  const tagObj = state.selected.tags?.[state.curTagIdx];
+  const tagName = tagObj && tagObj.name && tagObj.name !== 'default' && tagObj.name !== 'tileset' ? tagObj.name : '';
+  const url = `/api/assets/${encodeURI(state.selected.rel_dir)}/gif?tag=${encodeURIComponent(tagName)}&scale=6`;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.selected.name}${tagName ? '_' + tagName : ''}.gif`;
+  a.click();
+  setStatus(`Downloading ${a.download}...`);
+}
+
+async function packFilteredAtlas() {
+  const filtered = _getFilteredGalleryAssets().slice(0, 16);
+  if (!filtered.length) {
+    setStatus('No visible assets to pack');
+    return;
+  }
+  const fd = new FormData();
+  fd.append('rel_dirs', filtered.map(a => a.rel_dir).join(','));
+  fd.append('name', 'master_atlas');
+  setStatus(`Packing ${filtered.length} asset(s) into Master Atlas...`);
+  try {
+    const resp = await fetch('/api/pack-atlas', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Pack atlas failed');
+    log(`> [ATLAS] Packed ${filtered.length} asset(s) -> output/${data.rel_dir} (${data.atlas_url})`);
+    setStatus(`Master Atlas ready: output/${data.rel_dir}`);
+    window.open(data.atlas_url, '_blank');
+  } catch (err) {
+    log('> [ATLAS ERROR] ' + err.message);
+    setStatus('Pack atlas error: ' + err.message);
+  }
+}
+
+async function generateVfx() {
+  const btn = document.getElementById('btnGenVfx');
+  const fd = new FormData();
+  fd.append('name', document.getElementById('vfxName').value || 'vfx_fx');
+  fd.append('effect', document.getElementById('vfxEffect').value || 'explosion');
+  fd.append('size', document.getElementById('vfxSize').value || '48');
+  fd.append('frames', document.getElementById('vfxFrames').value || '8');
+  fd.append('palette', document.getElementById('vfxPalette').value || 'vampire_32');
+  fd.append('seed', document.getElementById('vfxSeed').value || '42');
+  btn.disabled = true;
+  setStatus('Generating 0-GPU Pixel VFX...');
+  try {
+    const resp = await fetch('/api/vfx', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'VFX generation failed');
+    log(`> [VFX] Generated '${data.name}' in output/${data.rel_dir}`);
+    await loadAssets();
+    const created = state.assets.find(a => a.rel_dir === data.rel_dir);
+    if (created) {
+      selectAsset(created);
+      state.playing = true;
+      document.getElementById('btnPlayPause').textContent = '❚❚ Pause';
+      switchTab('forge');
+    }
+    setStatus(`VFX '${data.name}' ready!`);
+  } catch (err) {
+    log('> [VFX ERROR] ' + err.message);
+    setStatus('VFX error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function toggleParallaxScroll() {
+  state.parallax.scrolling = !state.parallax.scrolling;
+  document.getElementById('btnParallaxToggle').textContent = state.parallax.scrolling ? '❚❚ Pause' : '▶ Scroll';
+}
+
+function renderParallaxCanvas() {
+  const cv = document.getElementById('parallaxCanvas');
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const imgs = state.parallax.images;
+  const w = state.parallax.width || 256;
+  const h = state.parallax.height || 128;
+  const scale = 2;
+  if (cv.width !== w * scale || cv.height !== h * scale) {
+    cv.width = w * scale;
+    cv.height = h * scale;
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (imgs.length !== 4) {
+    ctx.fillStyle = '#181420';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#8b7e99';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText('Click GENERATE PARALLAX to build 4 seamless layers', 24, cv.height / 2);
+    return;
+  }
+  const drawW = w * scale;
+  const drawH = h * scale;
+  for (let i = 0; i < 4; i++) {
+    const img = imgs[i];
+    const spd = state.parallax.speeds[i];
+    const shift = Math.floor((state.parallax.offset * spd) % w) * scale;
+    ctx.drawImage(img, -shift, 0, drawW, drawH);
+    ctx.drawImage(img, drawW - shift, 0, drawW, drawH);
+  }
+}
+
+async function generateParallax() {
+  const btn = document.getElementById('btnGenParallax');
+  const w = parseInt(document.getElementById('parWidth').value, 10) || 256;
+  const h = parseInt(document.getElementById('parHeight').value, 10) || 128;
+  const fd = new FormData();
+  fd.append('name', document.getElementById('parName').value || 'parallax_bg');
+  fd.append('palette', document.getElementById('parPalette').value || 'gothic_night_16');
+  fd.append('width', String(w));
+  fd.append('height', String(h));
+  fd.append('seed', document.getElementById('parSeed').value || '42');
+  btn.disabled = true;
+  setStatus('Generating 4-layer seamless parallax background...');
+  try {
+    const resp = await fetch('/api/parallax', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Parallax generation failed');
+
+    const keys = ['layer_0_sky', 'layer_1_mountains', 'layer_2_forest', 'layer_3_foreground'];
+    const ts = Date.now();
+    const loaded = await Promise.all(keys.map(k => new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = reject;
+      im.src = data.layers[k] + '?t=' + ts;
+    })));
+    state.parallax.images = loaded;
+    state.parallax.width = w;
+    state.parallax.height = h;
+    state.parallax.offset = 0;
+    state.parallax.scrolling = true;
+    document.getElementById('btnParallaxToggle').textContent = '❚❚ Pause';
+    document.getElementById('parallaxDimsBadge').textContent = `${w}x${h} · 4L`;
+    document.getElementById('parallaxStatusInfo').textContent = `output/${data.rel_dir}`;
+
+    const linksEl = document.getElementById('parallaxLinks');
+    linksEl.innerHTML = keys.map((k, idx) =>
+      `<a class="px-btn sm" href="${data.layers[k]}" download="${k}.png">⬇ L${idx}: ${k.replace(/^layer_\d_/, '')}</a>`
+    ).join('') + `<a class="px-btn sm teal" href="${data.preview_url}" download="parallax_preview.png">⬇ Preview PNG</a>`;
+
+    renderParallaxCanvas();
+    log(`> [PARALLAX] Generated 4 seamless layers in output/${data.rel_dir}`);
+    setStatus(`Parallax '${data.name}' ready!`);
+  } catch (err) {
+    log('> [PARALLAX ERROR] ' + err.message);
+    setStatus('Parallax error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function renameAsset() {
@@ -2716,7 +3079,7 @@ const LANG_STORAGE_KEY = 'pixelgen_forge_lang_v1';
 
 const I18N = {
   en: {
-    tab_forge: 'Forge', tab_gallery: 'Gallery', tab_batch: 'Batch', tab_sandbox: 'Sandbox',
+    tab_forge: 'Forge', tab_gallery: 'Gallery', tab_vfx: 'VFX & BG', tab_batch: 'Batch', tab_sandbox: 'Sandbox',
     btn_free_vram: 'Free VRAM', pane_inspector: 'RECIPE INSPECTOR', lbl_mode: 'Generation Mode',
     btn_forge: '⚡ FORGE ASSET', pane_gallery: 'OUTPUT LIBRARY', btn_refresh: 'Refresh',
     flt_all: 'All', flt_chars: 'Chars', flt_props: 'Props', flt_tilesets: 'Tilesets',
@@ -2729,11 +3092,12 @@ const I18N = {
     btn_open_folder: '📁 Open Folder', lbl_fx: 'Seasonal Pixel Effects (2x2 snow / sparks / petals)',
     lbl_custom_theme: 'Custom Theme (.json)', btn_upload_theme: '⬆ Upload .json',
     btn_export_theme: '⬇ Export Template', btn_done: 'Done',
-    btn_normal_map: 'Generate Normal Map (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Rename',
+    btn_normal_map: 'Generate Normal Map (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ Rename',
     btn_delete: '🗑 Delete', btn_compare: 'Compare', btn_light: '💡 Light', btn_fix: '✏ Fix', btn_save_frame: '💾 Save',
+    btn_onion: '👻 Onion', btn_pack_atlas: '📦 Pack Atlas',
   },
   uk: {
-    tab_forge: 'Кузня', tab_gallery: 'Галерея', tab_batch: 'Черга', tab_sandbox: 'Арена',
+    tab_forge: 'Кузня', tab_gallery: 'Галерея', tab_vfx: 'VFX і Фон', tab_batch: 'Черга', tab_sandbox: 'Арена',
     btn_free_vram: 'Очистити VRAM', pane_inspector: 'ІНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерації',
     btn_forge: '⚡ ЗГЕНЕРУВАТИ', pane_gallery: 'БІБЛІОТЕКА АСЕТІВ', btn_refresh: 'Оновити',
     flt_all: 'Усі', flt_chars: 'Персонажі', flt_props: 'Пропси', flt_tilesets: 'Тайлсети',
@@ -2746,11 +3110,12 @@ const I18N = {
     btn_open_folder: '📁 Відкрити папку', lbl_fx: 'Сезонні піксельні ефекти (сніг / іскри / пелюстки)',
     lbl_custom_theme: 'Власна тема (.json)', btn_upload_theme: '⬆ Завантажити .json',
     btn_export_theme: '⬇ Експорт шаблону', btn_done: 'Готово',
-    btn_normal_map: 'Карта нормалей (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Назва',
+    btn_normal_map: 'Карта нормалей (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ Назва',
     btn_delete: '🗑 Видал.', btn_compare: 'Порівняти', btn_light: '💡 Світло', btn_fix: '✏ Правка', btn_save_frame: '💾 Зберегти',
+    btn_onion: '👻 Шлейф', btn_pack_atlas: '📦 Атлас',
   },
   ru: {
-    tab_forge: 'Кузница', tab_gallery: 'Галерея', tab_batch: 'Пакет', tab_sandbox: 'Песочница',
+    tab_forge: 'Кузница', tab_gallery: 'Галерея', tab_vfx: 'VFX и Фон', tab_batch: 'Пакет', tab_sandbox: 'Песочница',
     btn_free_vram: 'Сброс VRAM', pane_inspector: 'ИНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерации',
     btn_forge: '⚡ СГЕНЕРИРОВАТЬ', pane_gallery: 'БИБЛИОТЕКА АССЕТОВ', btn_refresh: 'Обновить',
     flt_all: 'Все', flt_chars: 'Персонажи', flt_props: 'Пропсы', flt_tilesets: 'Тайлсеты',
@@ -2763,11 +3128,12 @@ const I18N = {
     btn_open_folder: '📁 Открыть папку', lbl_fx: 'Сезонные пиксельные эффекты (снег / искры / лепестки)',
     lbl_custom_theme: 'Своя тема (.json)', btn_upload_theme: '⬆ Загрузить .json',
     btn_export_theme: '⬇ Экспорт шаблона', btn_done: 'Готово',
-    btn_normal_map: 'Карта нормалей (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Имя',
+    btn_normal_map: 'Карта нормалей (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ Имя',
     btn_delete: '🗑 Удал.', btn_compare: 'Сравнить', btn_light: '💡 Свет', btn_fix: '✏ Правка', btn_save_frame: '💾 Сохр.',
+    btn_onion: '👻 Калька', btn_pack_atlas: '📦 Атлас',
   },
   es: {
-    tab_forge: 'Forja', tab_gallery: 'Galería', tab_batch: 'Lote', tab_sandbox: 'Arena',
+    tab_forge: 'Forja', tab_gallery: 'Galería', tab_vfx: 'VFX y Fondo', tab_batch: 'Lote', tab_sandbox: 'Arena',
     btn_free_vram: 'Liberar VRAM', pane_inspector: 'INSPECTOR DE RECETA', lbl_mode: 'Modo de generación',
     btn_forge: '⚡ FORJAR ASSET', pane_gallery: 'BIBLIOTECA', btn_refresh: 'Actualizar',
     flt_all: 'Todos', flt_chars: 'Personajes', flt_props: 'Objetos', flt_tilesets: 'Tilesets',
@@ -2780,11 +3146,12 @@ const I18N = {
     btn_open_folder: '📁 Abrir carpeta', lbl_fx: 'Efectos píxel de temporada',
     lbl_custom_theme: 'Tema personalizado (.json)', btn_upload_theme: '⬆ Subir .json',
     btn_export_theme: '⬇ Exportar plantilla', btn_done: 'Listo',
-    btn_normal_map: 'Mapa de normales (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Nombre',
+    btn_normal_map: 'Mapa de normales (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ Nombre',
     btn_delete: '🗑 Borrar', btn_compare: 'Comparar', btn_light: '💡 Luz', btn_fix: '✏ Editar', btn_save_frame: '💾 Guardar',
+    btn_onion: '👻 Cebolla', btn_pack_atlas: '📦 Empacar Atlas',
   },
   de: {
-    tab_forge: 'Schmiede', tab_gallery: 'Galerie', tab_batch: 'Stapel', tab_sandbox: 'Sandbox',
+    tab_forge: 'Schmiede', tab_gallery: 'Galerie', tab_vfx: 'VFX & BG', tab_batch: 'Stapel', tab_sandbox: 'Sandbox',
     btn_free_vram: 'VRAM leeren', pane_inspector: 'REZEPT-INSPEKTOR', lbl_mode: 'Generierungsmodus',
     btn_forge: '⚡ ASSET ERZEUGEN', pane_gallery: 'BIBLIOTHEK', btn_refresh: 'Aktualisieren',
     flt_all: 'Alle', flt_chars: 'Charaktere', flt_props: 'Props', flt_tilesets: 'Tilesets',
@@ -2797,11 +3164,12 @@ const I18N = {
     btn_open_folder: '📁 Ordner öffnen', lbl_fx: 'Saisonale Pixel-Effekte',
     lbl_custom_theme: 'Eigenes Theme (.json)', btn_upload_theme: '⬆ .json laden',
     btn_export_theme: '⬇ Vorlage exportieren', btn_done: 'Fertig',
-    btn_normal_map: 'Normal-Map (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Name',
+    btn_normal_map: 'Normal-Map (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ Name',
     btn_delete: '🗑 Löschen', btn_compare: 'Vergleich', btn_light: '💡 Licht', btn_fix: '✏ Fix', btn_save_frame: '💾 Speich.',
+    btn_onion: '👻 Zwiebel', btn_pack_atlas: '📦 Atlas packen',
   },
   fr: {
-    tab_forge: 'Forge', tab_gallery: 'Galerie', tab_batch: 'Lot', tab_sandbox: 'Arène',
+    tab_forge: 'Forge', tab_gallery: 'Galerie', tab_vfx: 'VFX & Fond', tab_batch: 'Lot', tab_sandbox: 'Arène',
     btn_free_vram: 'Vider VRAM', pane_inspector: 'INSPECTEUR', lbl_mode: 'Mode de génération',
     btn_forge: '⚡ FORGER ASSET', pane_gallery: 'BIBLIOTHÈQUE', btn_refresh: 'Actualiser',
     flt_all: 'Tous', flt_chars: 'Persos', flt_props: 'Objets', flt_tilesets: 'Tilesets',
@@ -2814,11 +3182,12 @@ const I18N = {
     btn_open_folder: '📁 Ouvrir dossier', lbl_fx: 'Effets pixel saisonniers',
     lbl_custom_theme: 'Thème perso (.json)', btn_upload_theme: '⬆ Importer .json',
     btn_export_theme: '⬇ Exporter modèle', btn_done: 'Fermer',
-    btn_normal_map: 'Normal Map (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Nom',
+    btn_normal_map: 'Normal Map (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ Nom',
     btn_delete: '🗑 Suppr.', btn_compare: 'Comparer', btn_light: '💡 Lumière', btn_fix: '✏ Retouche', btn_save_frame: '💾 Sauv.',
+    btn_onion: '👻 Pelure', btn_pack_atlas: '📦 Packer Atlas',
   },
   zh: {
-    tab_forge: '锻造', tab_gallery: '图库', tab_batch: '批量', tab_sandbox: '沙盒',
+    tab_forge: '锻造', tab_gallery: '图库', tab_vfx: '特效与背景', tab_batch: '批量', tab_sandbox: '沙盒',
     btn_free_vram: '释放显存', pane_inspector: '生成配置', lbl_mode: '生成模式',
     btn_forge: '⚡ 开始生成', pane_gallery: '资源库', btn_refresh: '刷新',
     flt_all: '全部', flt_chars: '角色', flt_props: '道具', flt_tilesets: '瓦片集',
@@ -2831,11 +3200,12 @@ const I18N = {
     btn_open_folder: '📁 打开文件夹', lbl_fx: '节日像素粒子特效',
     lbl_custom_theme: '自定义主题 (.json)', btn_upload_theme: '⬆ 上传 .json',
     btn_export_theme: '⬇ 导出模板', btn_done: '完成',
-    btn_normal_map: '生成法线贴图 (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ 重命名',
+    btn_normal_map: '生成法线贴图 (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ 重命名',
     btn_delete: '🗑 删除', btn_compare: '对比', btn_light: '💡 光照', btn_fix: '✏ 修图', btn_save_frame: '💾 保存',
+    btn_onion: '👻 洋葱皮', btn_pack_atlas: '📦 打包图集',
   },
   ja: {
-    tab_forge: '生成', tab_gallery: 'ギャラリー', tab_batch: '一括', tab_sandbox: 'サンドボックス',
+    tab_forge: '生成', tab_gallery: 'ギャラリー', tab_vfx: 'VFX & 背景', tab_batch: '一括', tab_sandbox: 'サンドボックス',
     btn_free_vram: 'VRAM解放', pane_inspector: 'レシピ設定', lbl_mode: '生成モード',
     btn_forge: '⚡ アセット生成', pane_gallery: 'アセット一覧', btn_refresh: '更新',
     flt_all: 'すべて', flt_chars: 'キャラ', flt_props: '小物', flt_tilesets: 'タイル',
@@ -2848,8 +3218,9 @@ const I18N = {
     btn_open_folder: '📁 フォルダを開く', lbl_fx: '季節のピクセル演出',
     lbl_custom_theme: 'カスタムテーマ (.json)', btn_upload_theme: '⬆ .json読込',
     btn_export_theme: '⬇ テンプレート出力', btn_done: '完了',
-    btn_normal_map: '法線マップ生成 (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ 名前',
+    btn_normal_map: '法線マップ生成 (0 GPU)', btn_zip: '⬇ ZIP', btn_gif: '🎬 GIF', btn_rename: '✏ 名前',
     btn_delete: '🗑 削除', btn_compare: '比較', btn_light: '💡 光源', btn_fix: '✏ 修正', btn_save_frame: '💾 保存',
+    btn_onion: '👻 オニオン', btn_pack_atlas: '📦 アトラス化',
   },
 };
 
