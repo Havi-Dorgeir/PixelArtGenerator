@@ -207,8 +207,8 @@
     --log-text: #c2f0b4;
   }
 
-  /* === THEME: CLASSIC ASEPRITE LIGHT (PARCHMENT) === */
-  :root[data-theme="aseprite_light"] {
+  /* === THEME: CLASSIC RETRO PARCHMENT (LIGHT) === */
+  :root[data-theme="forge_light"] {
     --bg-desktop: #b5a898;
     --panel: #d9cbb8;
     --panel-hi: #f5ecdf;
@@ -1124,8 +1124,8 @@
           <option value="lunar_new_year">🏮 Lunar / Chinese New Year</option>
           <option value="eid">🌙 Eid al-Fitr / Eid al-Adha</option>
           <option value="sakura">🌸 Spring Sakura</option>
-          <option value="aseprite_dark">🎨 Aseprite Classic Dark</option>
-          <option value="aseprite_light">📜 Aseprite Classic Light</option>
+          <option value="forge_dark">🎨 Retro Forge Dark</option>
+          <option value="forge_light">📜 Retro Parchment Light</option>
         </select>
       </div>
 
@@ -1133,8 +1133,8 @@
         <label>Default Fallback Theme (Outside Holidays)</label>
         <select id="fallbackThemeSelect" onchange="onThemeSettingChange()">
           <option value="new_year">❄ New Year / Winter Frost</option>
-          <option value="aseprite_dark">🎨 Aseprite Classic Dark</option>
-          <option value="aseprite_light">📜 Aseprite Classic Light</option>
+          <option value="forge_dark">🎨 Retro Forge Dark</option>
+          <option value="forge_light">📜 Retro Parchment Light</option>
         </select>
       </div>
 
@@ -1758,8 +1758,8 @@ const THEME_META = {
   lunar_new_year: { icon: '🏮', name: 'Lunar New Year', fx: 'sparks', colors: ['#ffd859', '#ff9b42', '#fff2d6'] },
   eid:            { icon: '🌙', name: 'Eid Mubarak',    fx: 'stars',  colors: ['#f5d162', '#7ee3b8', '#ffffff'] },
   sakura:         { icon: '🌸', name: 'Sakura',         fx: 'petals', colors: ['#ffc2d4', '#e88ca8', '#fff0f5'] },
-  aseprite_dark:  { icon: '🎨', name: 'Aseprite Dark',  fx: 'none',   colors: [] },
-  aseprite_light: { icon: '📜', name: 'Aseprite Light', fx: 'none',   colors: [] },
+  forge_dark:     { icon: '🎨', name: 'Retro Forge Dark',  fx: 'none',   colors: [] },
+  forge_light:    { icon: '📜', name: 'Retro Parchment',   fx: 'none',   colors: [] },
 };
 
 function loadThemePrefs() {
@@ -1808,7 +1808,7 @@ function applyTheme() {
   activeThemeId = resolved.id;
   document.documentElement.setAttribute('data-theme', activeThemeId);
 
-  const meta = THEME_META[activeThemeId] || THEME_META.aseprite_dark;
+  const meta = THEME_META[activeThemeId] || THEME_META.forge_dark;
   document.getElementById('btnThemeSettings').textContent = `${meta.icon} ${meta.name}`;
   const dateStr = now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   document.getElementById('themeAutoInfo').innerHTML =
