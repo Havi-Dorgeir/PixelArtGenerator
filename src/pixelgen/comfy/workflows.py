@@ -191,6 +191,68 @@ def build_sdxl_hero_workflow(
     return workflow
 
 
+def build_sdxl_sideview_hero_workflow(
+    prompt: str,
+    style_preset: StylePreset | None = None,
+    style_name: str = "sidescroller_gothic",
+    seed: int | None = None,
+    steps: int | None = None,
+    cfg: float | None = None,
+    filename_prefix: str = "pixelgen_sideview_hero",
+) -> dict:
+    """Generate a single full-resolution strict 2D side-view platformer Hero sprite facing RIGHT."""
+    style = style_preset or load_style_preset(style_name)
+    actual_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
+
+    prefix = style.prompt_prefix
+    positive = (
+        f"{prefix}strict 2D side-scroller platformer character sprite, full body strict SIDE PROFILE facing RIGHT, "
+        f"standing upright in ready pose, {prompt}, single isolated character centered on pure solid white background, "
+        f"crisp pixel clusters, clean dark outline"
+    )
+    unarmed_neg = (
+        "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
+        if "unarmed" in prompt.lower()
+        else ""
+    )
+    neg = f"{unarmed_neg}{style.negative_prompt}"
+    negative = (
+        f"{neg}, top-down view, overhead view, isometric, front view, facing camera, 3/4 view, "
+        f"multiple characters, sprite sheet, turnaround, floor shadow, cast shadow, platform, ground tiles, text, watermark"
+    )
+
+    workflow: dict[str, dict] = {}
+    model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)
+
+    workflow["3"] = {"class_type": "CLIPTextEncode", "inputs": {"text": positive, "clip": clip_ref}}
+    workflow["4"] = {"class_type": "CLIPTextEncode", "inputs": {"text": negative, "clip": clip_ref}}
+    workflow["5"] = {
+        "class_type": "EmptyLatentImage",
+        "inputs": {"width": style.width, "height": style.height, "batch_size": 1},
+    }
+    workflow["9"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": model_ref,
+            "positive": ["3", 0],
+            "negative": ["4", 0],
+            "latent_image": ["5", 0],
+            "seed": actual_seed,
+            "steps": steps or style.steps,
+            "cfg": cfg or style.cfg,
+            "sampler_name": style.sampler,
+            "scheduler": style.scheduler,
+            "denoise": 1.0,
+        },
+    }
+    workflow["10"] = {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": vae_ref}}
+    workflow["11"] = {
+        "class_type": "SaveImage",
+        "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+    }
+    return workflow
+
+
 def build_sdxl_ipadapter_view_workflow(
     prompt: str,
     ref_image_name: str,

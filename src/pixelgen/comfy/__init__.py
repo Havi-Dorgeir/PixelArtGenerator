@@ -23,6 +23,7 @@ from .workflows import (
     build_sdxl_pixel_sheet_workflow,
     build_sdxl_seam_inpaint_workflow,
     build_sdxl_seamless_tile_workflow,
+    build_sdxl_sideview_hero_workflow,
 )
 
 __all__ = [
@@ -39,6 +40,7 @@ __all__ = [
     "build_sdxl_pixel_sheet_workflow",
     "build_sdxl_seam_inpaint_workflow",
     "build_sdxl_seamless_tile_workflow",
+    "build_sdxl_sideview_hero_workflow",
     "ensure_comfy_running",
     "ensure_default_templates",
     "extract_front_outer_contour",
