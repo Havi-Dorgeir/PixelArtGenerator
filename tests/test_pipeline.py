@@ -1280,3 +1280,106 @@ def test_web_ui_v1_gallery_pro_batch_normals_and_pixel_fix(tmp_path: Path) -> No
     assert r_ren.status_code == 200 and (out_dir / "knight_renamed" / "knight_renamed_sheet.png").is_file()
     r_del = client.delete("/api/assets", params={"rel_dir": "knight_renamed"})
     assert r_del.status_code == 200 and not (out_dir / "knight_renamed").exists()
+
+
+def test_vfx_forge_all_7_presets_invariants() -> None:
+    from pixelgen.sanitizer import VFX_PRESETS, generate_vfx_frames
+    from pixelgen.sanitizer.color import load_palette
+
+    pal_rgb, _ = load_palette("gothic_night_16")
+    allowed = {tuple(int(c) for c in row) for row in pal_rgb}
+
+    assert len(VFX_PRESETS) == 7
+    for eff in VFX_PRESETS:
+        frames, pal_hex, dur = generate_vfx_frames(eff, size=48, n_frames=6, palette_name="gothic_night_16", seed=42)
+        assert len(frames) == 6 and len(pal_hex) == 16 and dur >= 40
+        uniq = set()
+        for f in frames:
+            arr = np.asarray(f)
+            assert arr.shape == (48, 48, 4)
+            assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+            opaque = arr[arr[..., 3] == 255, :3]
+            for rgb in np.unique(opaque, axis=0):
+                assert tuple(int(v) for v in rgb) in allowed
+            uniq.add(arr.tobytes())
+        assert len(uniq) >= 4, f"VFX '{eff}' must visibly animate across frames"
+
+
+def test_parallax_layers_master_atlas_and_animated_gif(tmp_path: Path) -> None:
+    import json
+    from pixelgen.sanitizer import export_animated_gif, generate_parallax_layers, pack_master_atlas
+    from pixelgen.sanitizer.color import load_palette
+
+    # 1. 4-layer seamless parallax
+    layers, pal_hex = generate_parallax_layers(palette_name="gameboy_4", width=128, height=64, seed=11)
+    assert set(layers.keys()) == {"layer_0_sky", "layer_1_mountains", "layer_2_forest", "layer_3_foreground", "preview"}
+    pal_rgb, _ = load_palette("gameboy_4")
+    allowed = {tuple(int(c) for c in row) for row in pal_rgb}
+    for lname, im in layers.items():
+        arr = np.asarray(im.convert("RGBA"))
+        assert arr.shape == (64, 128, 4)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+        for rgb in np.unique(arr[arr[..., 3] == 255, :3], axis=0):
+            assert tuple(int(v) for v in rgb) in allowed
+
+    # 2. Master Texture Atlas Packer + Crisp Animated GIF
+    a1 = tmp_path / "hero1"
+    a1.mkdir()
+    s1 = Image.new("RGBA", (32 * 2, 32), (0, 0, 0, 0))
+    ImageDraw.Draw(s1).rectangle([4, 4, 27, 27], fill=(90, 140, 220, 255))
+    ImageDraw.Draw(s1).rectangle([36, 6, 59, 27], fill=(220, 180, 60, 255))
+    s1.save(a1 / "hero1_sheet.png")
+    (a1 / "hero1.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"filename": "0", "frame": {"x": 0, "y": 0, "w": 32, "h": 32}, "duration": 120},
+                    {"filename": "1", "frame": {"x": 32, "y": 0, "w": 32, "h": 32}, "duration": 120},
+                ],
+                "meta": {"frameTags": [{"name": "idle", "from": 0, "to": 1}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    packed = pack_master_atlas([a1], tmp_path / "atlas_out", name="game_atlas", padding=1)
+    assert packed["atlas_png"].is_file() and packed["atlas_json"].is_file()
+    adata = json.loads(packed["atlas_json"].read_text(encoding="utf-8"))
+    assert adata["meta"]["count"] == 2 and "hero1_f0" in adata["frames"]
+
+    gif_p = export_animated_gif(a1, out_path=tmp_path / "hero1.gif", tag_name="idle", scale=4)
+    assert gif_p.is_file()
+    with Image.open(gif_p) as gim:
+        assert gim.size == (128, 128) and getattr(gim, "n_frames", 1) == 2
+
+
+def test_web_ui_v2_vfx_parallax_gif_and_pack_atlas(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from pixelgen.config import PipelineConfig
+    from pixelgen.web import create_app
+
+    out_dir = tmp_path / "output"
+    client = TestClient(create_app(PipelineConfig(output_dir=out_dir)))
+
+    r_meta = client.get("/api/meta")
+    assert r_meta.status_code == 200 and "lightning" in r_meta.json()["vfx_presets"]
+
+    r_vfx = client.post(
+        "/api/vfx",
+        data={"name": "fx_boom", "effect": "explosion", "size": "32", "frames": "6", "palette": "vampire_32", "seed": "7"},
+    )
+    assert r_vfx.status_code == 200 and r_vfx.json()["ok"] is True
+    assert (out_dir / "fx_boom" / "fx_boom_sheet.png").is_file()
+
+    r_par = client.post(
+        "/api/parallax",
+        data={"name": "bg_nordic", "palette": "gothic_night_16", "width": "128", "height": "64", "seed": "42"},
+    )
+    assert r_par.status_code == 200 and r_par.json()["ok"] is True
+    assert (out_dir / "bg_nordic" / "layer_0_sky.png").is_file()
+
+    r_gif = client.get("/api/assets/fx_boom/gif", params={"scale": 4})
+    assert r_gif.status_code == 200 and r_gif.headers["content-type"].startswith("image/gif")
+
+    r_pack = client.post("/api/pack-atlas", data={"rel_dirs": "fx_boom", "name": "vfx_master"})
+    assert r_pack.status_code == 200 and (out_dir / "vfx_master" / "vfx_master.png").is_file()

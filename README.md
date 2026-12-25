@@ -26,6 +26,10 @@ All sprites below were generated end-to-end by `pixelgen` with **zero manual cle
 | :---: |
 | ![2D Normal Map Showcase](docs/images/normal_map_lighting_showcase.png) |
 
+| 0-GPU Pixel VFX Forge (`explosion`, `slash_arc`, `portal`, `lightning`) | 0-GPU 4-Layer Seamless Parallax Backgrounds |
+| :---: | :---: |
+| ![VFX Forge Showcase](docs/images/vfx_forge_showcase.png) | ![Parallax Showcase](docs/images/parallax_showcase.png) |
+
 ---
 
 ## Why This Exists
@@ -132,6 +136,12 @@ uv run pixelgen export output/paladin_8dir_combat --engine unity --ppu 64
 
 # 11. Launch PixelGen Forge local retro pixel-art Web UI (http://127.0.0.1:8765)
 uv run pixelgen ui
+
+# 12. Generate 0-GPU Pixel VFX, 4-Layer Parallax Backgrounds, Crisp Animated GIFs, or Master Texture Atlases
+uv run pixelgen vfx explosion --name fx_explosion --size 48 --frames 8 --palette vampire_32
+uv run pixelgen parallax --name bg_nordic --palette gothic_night_16 --width 256 --height 128
+uv run pixelgen gif output/paladin_8dir_combat --tag walk_down --scale 6
+uv run pixelgen pack output/paladin_8dir_combat output/fx_explosion --name game_master_atlas
 ```
 
 ---

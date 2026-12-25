@@ -1,6 +1,6 @@
 [project]
 name = "pixelgen"
-version = "1.0.0"
+version = "2.0.0"
 description = "Autonomous game-ready pixel art generator pipeline (ComfyUI -> PixelSanitizer -> Aseprite)"
 readme = "README.md"
 authors = [
