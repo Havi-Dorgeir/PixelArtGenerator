@@ -97,6 +97,10 @@ class SanitizerConfig(BaseModel):
         default=True,
         description="Strip low-chroma border-connected drop shadows under feet.",
     )
+    isolate_primary_object: bool = Field(
+        default=False,
+        description="Keep only the largest connected foreground object (ideal for static_prop to drop duplicate props).",
+    )
     alpha_threshold: float = Field(
         default=0.45,
         gt=0.0,

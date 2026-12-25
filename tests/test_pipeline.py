@@ -803,3 +803,117 @@ def test_animated_fireflies_jar_invariants() -> None:
             assert tuple(int(v) for v in rgb) in allowed, f"Fireflies invented off-palette color: {rgb}"
         unique_frames.add(arr.tobytes())
     assert len(unique_frames) >= 6, "Fireflies must orbit cleanly across the 8-frame loop"
+
+
+def test_isolate_primary_object_drops_duplicate_props() -> None:
+    from pixelgen.sanitizer.engine import isolate_primary_object
+
+    # Canvas with 1 main jar (20x24 = 480px) and 2 smaller duplicate jars (8x10 = 80px each)
+    rgba = np.zeros((64, 64, 4), dtype=np.uint8)
+    rgba[20:44, 22:42] = (120, 180, 90, 255)   # main object (480 px)
+    rgba[10:20, 4:12] = (120, 180, 90, 255)    # duplicate 1 (80 px)
+    rgba[45:55, 50:58] = (120, 180, 90, 255)   # duplicate 2 (80 px)
+
+    isolated = isolate_primary_object(rgba)
+    assert int(np.sum(isolated[20:44, 22:42, 3] == 255)) == 480
+    assert int(np.sum(isolated[10:20, 4:12, 3] > 0)) == 0
+    assert int(np.sum(isolated[45:55, 50:58, 3] > 0)) == 0
+
+
+def test_enclosed_hole_discriminates_white_specular_vs_dark_outlined_bg_gap() -> None:
+    from pixelgen.sanitizer.engine import _restore_enclosed_non_bg_holes
+
+    # White background with a sprite containing BOTH:
+    # 1) A bright white specular highlight surrounded by bright blue armor (L >= 0.36) -> MUST be restored
+    # 2) A white background gap between arm and torso surrounded by dark outline (L < 0.36) -> MUST stay transparent
+    img = np.full((64, 64, 4), (255, 255, 255, 255), dtype=np.uint8)
+    fg = np.zeros((64, 64), dtype=bool)
+    img[8:56, 12:52, :3] = (90, 150, 230)  # bright blue armor body
+    fg[8:56, 12:52] = True
+
+    # 1) White specular on bright blue chest (border L ~ 0.65)
+    img[18:22, 22:26, :3] = (254, 254, 255)
+    fg[18:22, 22:26] = False
+
+    # 2) Dark-outlined arm-torso gap (border is dark outline (18, 16, 20), L ~ 0.14)
+    img[30:38, 34:42, :3] = (18, 16, 20)
+    img[32:36, 36:40, :3] = (255, 255, 255)
+    fg[32:36, 36:40] = False
+
+    fixed = _restore_enclosed_non_bg_holes(img, fg)
+    assert fixed[20, 24], "White specular surrounded by bright armor must be restored"
+    assert not fixed[34, 38], "White background gap surrounded by dark outline must stay transparent"
+
+
+def test_comfy_client_retries_on_transient_disconnect_and_free_vram() -> None:
+    import httpx
+    from pixelgen.comfy.client import ComfyClient
+
+    reconnected = {"count": 0}
+    attempts = {"post": 0}
+
+    def _on_disc() -> None:
+        reconnected["count"] += 1
+
+    client = ComfyClient("http://127.0.0.1:8188", max_retries=2, retry_delay=0.0, on_disconnect=_on_disc)
+
+    class _FakeResp:
+        def __init__(self, code: int, payload: dict) -> None:
+            self.status_code = code
+            self._payload = payload
+            self.text = ""
+
+        def json(self) -> dict:
+            return self._payload
+
+    class _FakeHttp:
+        def post(self, url: str, **kwargs):
+            if url == "/free":
+                return _FakeResp(200, {})
+            attempts["post"] += 1
+            if attempts["post"] == 1:
+                raise httpx.ReadError("WinError 10054 simulated disconnect")
+            return _FakeResp(200, {"prompt_id": "abc-123"})
+
+        def close(self) -> None:
+            pass
+
+    client._http = _FakeHttp()
+    client._reset_http = lambda: setattr(client, "_http", _FakeHttp())
+
+    assert client.free_vram(unload_models=False) is True
+    pid = client.queue_prompt({"1": {}})
+    assert pid == "abc-123"
+    assert attempts["post"] == 2 and reconnected["count"] == 1
+
+
+def test_pipeline_runner_equip_mode_offline(tmp_path: Path) -> None:
+    import json
+    from pixelgen.config import PipelineConfig
+    from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
+
+    cdir = tmp_path / "char"
+    cdir.mkdir()
+    sheet = Image.new("RGBA", (64 * 4, 64), (0, 0, 0, 0))
+    for i in range(4):
+        ImageDraw.Draw(sheet).rectangle([i * 64 + 22, 12, i * 64 + 41, 56], fill=(80, 130, 220, 255))
+    sheet.save(cdir / "hero_sheet.png")
+
+    sword_p = tmp_path / "sword.png"
+    sword = Image.new("RGBA", (24, 24), (0, 0, 0, 0))
+    ImageDraw.Draw(sword).rectangle([11, 2, 13, 21], fill=(230, 235, 245, 255))
+    sword.save(sword_p)
+
+    runner = PipelineRunner(PipelineConfig(output_dir=tmp_path / "out"))
+    recipe = AssetRecipe(
+        name="equipped_hero",
+        mode=RecipeMode.EQUIP,
+        input_path=cdir,
+        weapon_path=sword_p,
+        combat="slash",
+    )
+    res = runner.run(recipe, out_dir=tmp_path / "out" / "equipped_hero")
+    assert res.sheet_png_path.is_file()
+    assert res.atlas_json_path.is_file()
+    atlas = json.loads(res.atlas_json_path.read_text(encoding="utf-8"))
+    assert "sockets" in atlas and len(atlas["sockets"]) == 4

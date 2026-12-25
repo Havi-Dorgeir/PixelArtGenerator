@@ -54,6 +54,8 @@ class RecipeMode(StrEnum):
     ARCHETYPE = "archetype"    # 2x2 One-Pass mob (bat_flap, slime_bounce, boss_idle, etc.)
     STATIC = "static"          # 1x1 static prop / weapon / icon
     LOCAL_RIG = "local_rig"    # Procedural animations from an existing local PNG (0 GPU)
+    EQUIP = "equip"            # Offline 0-GPU modular weapon socket compositor + optional combat anims
+    TILESET = "tileset"        # Seamless 4x4 (3x3 autotile) RPG tileset generator
 
 
 class AssetRecipe(BaseModel):
@@ -102,6 +104,26 @@ class AssetRecipe(BaseModel):
     lock_shape: bool = Field(default=False, description="Lock input silhouette via Scribble ControlNet in 'img2img' mode")
     duration_ms: int = Field(default=150, ge=20, le=5000)
     side_view: bool = Field(default=False, description="Use side-profile pendulum walk for 'hero'/'local_rig'")
+    isolate_primary: bool | None = Field(
+        default=None,
+        description="Keep only the largest connected foreground component (defaults to True for static_prop)",
+    )
+    # Equip mode fields (0 GPU)
+    weapon_path: Path | None = Field(
+        default=None, description="Standalone weapon PNG for 'equip' mode"
+    )
+    weapon_scale: float = Field(default=1.0, gt=0.1, le=4.0)
+    combat: str = Field(
+        default="none", description="Combat animation style for 'equip' mode: none, slash, cast"
+    )
+    match_palette: bool = Field(
+        default=False, description="Quantize weapon pixels into character palette in 'equip' mode"
+    )
+    # Tileset mode fields
+    overlay_prompt: str | None = Field(
+        default=None, description="Optional second surface for 3x3 autotile transitions in 'tileset' mode"
+    )
+    tile_size: int = Field(default=32, ge=8, le=128)
 
 
 def _tight_crop_on_white(img: Image.Image, save_path: Path) -> Path:
@@ -233,20 +255,288 @@ class PipelineRunner:
             bg_mode=recipe.bg_mode,
             outline=outline,
             pivot=PivotMode.CENTER if recipe.mode == RecipeMode.STATIC else PivotMode.BOTTOM_CENTER,
+            isolate_primary_object=(
+                recipe.isolate_primary
+                if recipe.isolate_primary is not None
+                else (recipe.mode == RecipeMode.STATIC and recipe.archetype == "static_prop")
+            ),
         )
 
-        # Offline local_rig needs zero ComfyUI connection
+        # Offline modes need zero ComfyUI connection
         if recipe.mode == RecipeMode.LOCAL_RIG:
             if recipe.input_path is None or not recipe.input_path.is_file():
                 raise FileNotFoundError(f"local_rig requires an existing input_path, got: {recipe.input_path}")
             src = Image.open(recipe.input_path).convert("RGBA")
             return self._export_procedural_hero(src, recipe, san_cfg, target_dir)
 
+        if recipe.mode == RecipeMode.EQUIP:
+            if recipe.input_path is None:
+                raise FileNotFoundError("equip mode requires input_path (character dir or _sheet.png)")
+            if recipe.weapon_path is None or not recipe.weapon_path.is_file():
+                raise FileNotFoundError(f"equip mode requires an existing weapon_path, got: {recipe.weapon_path}")
+            return self.equip_weapon(
+                character_path=recipe.input_path,
+                weapon_path=recipe.weapon_path,
+                name=recipe.name,
+                weapon_scale=recipe.weapon_scale,
+                combat=recipe.combat,
+                match_palette=recipe.match_palette,
+                out_dir=target_dir,
+            )
+
         if client is not None:
+            if recipe.mode == RecipeMode.TILESET:
+                return self.generate_tileset(recipe, target_dir=target_dir, client=client)
             return self._run_with_comfy(recipe, style, san_cfg, target_dir, client)
 
         with ensure_comfy_running(self.config, auto_start=auto_start_comfy) as managed_client:
+            if recipe.mode == RecipeMode.TILESET:
+                return self.generate_tileset(recipe, target_dir=target_dir, client=managed_client)
             return self._run_with_comfy(recipe, style, san_cfg, target_dir, managed_client)
+
+    def equip_weapon(
+        self,
+        character_path: Path,
+        weapon_path: Path,
+        name: str,
+        *,
+        weapon_scale: float = 1.0,
+        combat: str = "none",
+        match_palette: bool = False,
+        out_dir: Path | None = None,
+    ) -> ExportResult:
+        """Attach a standalone weapon sprite to any character spritesheet via hand sockets (0 GPU)."""
+        import json as _json
+        from pixelgen.sanitizer import (
+            animate_combat_4dir,
+            composite_weapon_on_frames,
+            detect_hand_sockets,
+        )
+
+        char_in = character_path.resolve()
+        if char_in.is_dir():
+            sheets = sorted(char_in.glob("*_sheet.png"))
+            if not sheets:
+                raise FileNotFoundError(f"No *_sheet.png found in {char_in}")
+            sheet_path = sheets[0]
+            cand_json = sheet_path.with_name(sheet_path.stem.replace("_sheet", "") + ".json")
+            if cand_json.is_file():
+                atlas_path = cand_json
+            else:
+                jsons = [p for p in sorted(char_in.glob("*.json")) if p.name != "manifest.json"]
+                atlas_path = jsons[0] if jsons else None
+        else:
+            sheet_path = char_in
+            cand_json = sheet_path.with_name(sheet_path.stem.replace("_sheet", "") + ".json")
+            atlas_path = cand_json if cand_json.is_file() else None
+
+        sheet_img = Image.open(sheet_path).convert("RGBA")
+        tags: list[AnimationTag] = []
+        if atlas_path and atlas_path.is_file():
+            atlas_data = _json.loads(atlas_path.read_text(encoding="utf-8"))
+            frame_entries = atlas_data.get("frames", {})
+            first_f = (
+                next(iter(frame_entries.values()))["frame"]
+                if isinstance(frame_entries, dict) and frame_entries
+                else None
+            )
+            fw = int(first_f["w"]) if first_f else sheet_img.height
+            fh = int(first_f["h"]) if first_f else sheet_img.height
+            n_frames = len(frame_entries) if frame_entries else max(1, sheet_img.width // fw)
+            for ft in atlas_data.get("meta", {}).get("frameTags", []):
+                tags.append(
+                    AnimationTag(
+                        name=str(ft["name"]),
+                        from_frame=int(ft["from"]),
+                        to_frame=int(ft["to"]),
+                        duration_ms=150,
+                    )
+                )
+        else:
+            fw = fh = sheet_img.height
+            n_frames = max(1, sheet_img.width // fw)
+            tags = [AnimationTag(name="walk_down", from_frame=0, to_frame=n_frames - 1, duration_ms=150)]
+
+        char_frames = [sheet_img.crop((i * fw, 0, (i + 1) * fw, fh)) for i in range(n_frames)]
+        weapon_img = Image.open(weapon_path).convert("RGBA")
+
+        char_arr = np.asarray(sheet_img, dtype=np.uint8)
+        char_pal_rgb = np.unique(char_arr[char_arr[..., 3] >= 128, :3], axis=0)
+        sockets = detect_hand_sockets(char_frames, tags)
+        composited, _weapon_layers = composite_weapon_on_frames(
+            char_frames,
+            weapon_img,
+            sockets,
+            palette_rgb=char_pal_rgb if match_palette else None,
+            weapon_scale=weapon_scale,
+        )
+
+        all_frames = list(composited)
+        all_tags = list(tags)
+        if combat != "none":
+            base_views: dict[str, Image.Image] = {}
+            for t in tags:
+                lname = t.name.lower()
+                mid_idx = min(t.to_frame, t.from_frame + (1 if (t.to_frame - t.from_frame) >= 1 else 0))
+                matched_diag = None
+                for diag in ("down_right", "down_left", "up_right", "up_left"):
+                    if diag in lname:
+                        matched_diag = diag
+                        break
+                if matched_diag:
+                    base_views[matched_diag] = char_frames[mid_idx]
+                elif "up" in lname or "back" in lname:
+                    base_views["up"] = char_frames[mid_idx]
+                elif "left" in lname:
+                    base_views["left"] = char_frames[mid_idx]
+                elif "right" in lname or "side" in lname:
+                    base_views["right"] = char_frames[mid_idx]
+                else:
+                    base_views["down"] = char_frames[mid_idx]
+            if not base_views:
+                base_views["down"] = char_frames[0]
+
+            combat_frames, combat_tags = animate_combat_4dir(
+                base_views,
+                weapon_img,
+                combat_style=combat,
+                palette_rgb=char_pal_rgb if match_palette else None,
+                weapon_scale=weapon_scale,
+                start_frame=len(all_frames),
+            )
+            all_frames.extend(combat_frames)
+            all_tags.extend(combat_tags)
+
+        all_rgb = np.concatenate(
+            [np.asarray(f, dtype=np.uint8)[np.asarray(f)[..., 3] >= 128, :3] for f in all_frames],
+            axis=0,
+        )
+        uniq_rgb = np.unique(all_rgb, axis=0)
+        pal_hex = [f"#{int(r):02x}{int(g):02x}{int(b):02x}" for r, g, b in uniq_rgb]
+
+        total_n = len(all_frames)
+        preview_cols = 4 if total_n >= 8 and total_n % 4 == 0 else None
+        spec = SpriteSpec(
+            name=name,
+            frame_count=total_n,
+            grid_cols=preview_cols or total_n,
+            grid_rows=(total_n // preview_cols) if preview_cols else 1,
+            animations=all_tags,
+            sanitizer=SanitizerConfig(target_width=fw, target_height=fh),
+        )
+        res = export_to_aseprite(
+            all_frames,
+            pal_hex,
+            spec,
+            self.config,
+            out_dir=out_dir,
+            preview_scale=6,
+            preview_cols=preview_cols,
+        )
+        if res.atlas_json_path.is_file():
+            atlas_out = _json.loads(res.atlas_json_path.read_text(encoding="utf-8"))
+            atlas_out["sockets"] = [s.to_dict() for s in sockets]
+            res.atlas_json_path.write_text(_json.dumps(atlas_out, indent=2), encoding="utf-8")
+        return res
+
+    def generate_tileset(
+        self,
+        recipe: AssetRecipe,
+        *,
+        target_dir: Path | None = None,
+        client: ComfyClient | None = None,
+        auto_start_comfy: bool = True,
+    ) -> ExportResult:
+        """Generate a seamless 4x4 (3x3 autotile) RPG tileset via ComfyUI + seam healing."""
+        import json as _json
+        from pixelgen.comfy import build_sdxl_seam_inpaint_workflow, build_sdxl_seamless_tile_workflow
+        from pixelgen.models import PaletteMode
+        from pixelgen.sanitizer import (
+            build_autotile_tileset,
+            build_seam_cross_mask,
+            half_offset_wrap,
+            render_tileset_demo_map,
+        )
+
+        style = load_style_preset(recipe.style)
+        pal_spec = recipe.palette or style.default_palette or PaletteSpec(mode=PaletteMode.AUTO, max_colors=24)
+        out_dir = (target_dir or (self.config.output_dir / recipe.name)).resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        def _gen_seamless(c: ComfyClient, prompt_txt: str, label: str, seed_val: int) -> Image.Image:
+            raw_p = out_dir / f"{label}_seamless_raw.png"
+            if raw_p.is_file():
+                print(f"Reusing cached seamless tile '{label}': {raw_p}")
+                return Image.open(raw_p).convert("RGB")
+            print(f"Generating '{label}' base texture (seed={seed_val})...")
+            wf1 = build_sdxl_seamless_tile_workflow(
+                prompt=prompt_txt,
+                style_preset=style,
+                seed=seed_val,
+                steps=recipe.steps,
+                filename_prefix=f"pixelgen_tile_{recipe.name}_{label}",
+            )
+            init_im = c.run_workflow(wf1)[0].convert("RGB")
+            # Crop outer 16% margin to eliminate any white border or platformer frame from pixel-art-xl LoRA
+            iw, ih = init_im.size
+            mx, my = int(iw * 0.16), int(ih * 0.16)
+            init_im = init_im.crop((mx, my, iw - mx, ih - my)).resize((iw, ih), Image.Resampling.NEAREST)
+            wrapped = half_offset_wrap(init_im)
+            wrap_p = out_dir / f"{label}_wrapped.png"
+            mask_p = out_dir / f"{label}_cross_mask.png"
+            wrapped.save(wrap_p, format="PNG")
+            build_seam_cross_mask(wrapped.width, band_ratio=0.24).save(mask_p, format="PNG")
+            print(f"Healing seamless cross-seam for '{label}'...")
+            wf2 = build_sdxl_seam_inpaint_workflow(
+                prompt=prompt_txt,
+                wrapped_image_name=c.upload_image(wrap_p),
+                cross_mask_name=c.upload_image(mask_p),
+                style_preset=style,
+                seed=seed_val + 13,
+                steps=recipe.steps,
+                filename_prefix=f"pixelgen_tile_{recipe.name}_{label}_healed",
+            )
+            healed = c.run_workflow(wf2)[0].convert("RGB")
+            seamless = half_offset_wrap(healed)
+            seamless.save(raw_p, format="PNG")
+            return seamless
+
+        if client is not None:
+            base_im = _gen_seamless(client, recipe.prompt, "base", recipe.seed)
+            over_im = (
+                _gen_seamless(client, recipe.overlay_prompt, "overlay", recipe.seed + 100)
+                if recipe.overlay_prompt
+                else None
+            )
+        else:
+            with ensure_comfy_running(self.config, auto_start=auto_start_comfy) as managed_client:
+                base_im = _gen_seamless(managed_client, recipe.prompt, "base", recipe.seed)
+                over_im = (
+                    _gen_seamless(managed_client, recipe.overlay_prompt, "overlay", recipe.seed + 100)
+                    if recipe.overlay_prompt
+                    else None
+                )
+
+        sheet, _pal_hex, meta = build_autotile_tileset(
+            base_im, over_im, tile_size=recipe.tile_size, palette_spec=pal_spec
+        )
+        sheet_p = out_dir / f"{recipe.name}_tileset.png"
+        json_p = out_dir / f"{recipe.name}_tileset.json"
+        prev_p = out_dir / f"{recipe.name}_tileset_preview_4x.png"
+        demo_p = out_dir / f"{recipe.name}_demo_map_3x.png"
+
+        sheet.save(sheet_p, format="PNG")
+        sheet.resize((sheet.width * 4, sheet.height * 4), Image.Resampling.NEAREST).save(prev_p, format="PNG")
+        render_tileset_demo_map(sheet, recipe.tile_size, scale=3).save(demo_p, format="PNG")
+        json_p.write_text(_json.dumps(meta, indent=2), encoding="utf-8")
+
+        return ExportResult(
+            aseprite_path=sheet_p,
+            sheet_png_path=sheet_p,
+            atlas_json_path=json_p,
+            preview_png_path=prev_p,
+            frame_paths=[demo_p],
+        )
 
     def _export_procedural_hero(
         self,
@@ -463,18 +753,10 @@ class PipelineRunner:
             down_right_raw: Image.Image | None = None
             up_right_raw: Image.Image | None = None
             if recipe.use_3d and recipe.three_d_mode == "zero123":
-                import httpx as _httpx
                 from pixelgen.zero123 import run_zero123_multiview
 
                 # Ask ComfyUI to unload SDXL from VRAM before Zero123++ (~3.4 GB) runs on 8 GB GPUs
-                try:
-                    _httpx.post(
-                        f"{client.base_url}/free",
-                        json={"unload_models": True, "free_memory": True},
-                        timeout=10.0,
-                    )
-                except Exception:
-                    pass
+                client.free_vram(unload_models=True)
 
                 print("Running Zero123++ v1.2 Multi-View Diffusion (Reference-Attention)...")
                 z_paths = run_zero123_multiview(
@@ -578,15 +860,7 @@ class PipelineRunner:
                         return Image.open(cached_path).convert("RGBA")
 
                     # Clear fragmented CUDA cache between views on 8 GB VRAM GPUs
-                    try:
-                        import httpx as _httpx
-                        _httpx.post(
-                            f"{client.base_url}/free",
-                            json={"unload_models": False, "free_memory": True},
-                            timeout=5.0,
-                        )
-                    except Exception:
-                        pass
+                    client.free_vram(unload_models=False)
 
                     depth_path, init_path, mask_path = render_mesh_depth_pair(
                         glb_path,

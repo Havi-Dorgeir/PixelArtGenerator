@@ -24,57 +24,64 @@ def ensure_comfy_running(
     proc: subprocess.Popen | None = None
     log_file = None
 
-    try:
-        if not client.health_check():
-            if not auto_start:
-                raise ConnectionError(
-                    f"ComfyUI is not reachable at {config.comfy_url} and auto_start is disabled."
-                )
-
-            python_exe = config.comfy_dir / ".venv" / "Scripts" / "python.exe"
-            main_py = config.comfy_dir / "main.py"
-            if not python_exe.is_file() or not main_py.is_file():
-                raise FileNotFoundError(
-                    f"Cannot auto-start ComfyUI: expected {python_exe} and {main_py}. "
-                    "Set PIXELGEN_COMFY_DIR to your ComfyUI installation folder."
-                )
-
-            parsed = urlparse(config.comfy_url)
-            host = parsed.hostname or "127.0.0.1"
-            port = str(parsed.port or 8188)
-
-            config.output_dir.mkdir(parents=True, exist_ok=True)
-            log_path = config.output_dir / "_comfyui.log"
-            log_file = log_path.open("a", encoding="utf-8")
-
-            print(f"ComfyUI not running — auto-starting from {config.comfy_dir} on {host}:{port}...")
-            proc = subprocess.Popen(
-                [str(python_exe), str(main_py), "--listen", host, "--port", port],
-                cwd=str(config.comfy_dir),
-                stdout=log_file,
-                stderr=subprocess.STDOUT,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    def _start_if_needed() -> None:
+        nonlocal proc, log_file
+        if client.health_check():
+            return
+        if not auto_start:
+            raise ConnectionError(
+                f"ComfyUI is not reachable at {config.comfy_url} and auto_start is disabled."
             )
 
-            deadline = time.monotonic() + startup_timeout
-            ready = False
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    raise RuntimeError(
-                        f"ComfyUI exited unexpectedly (code={proc.returncode}). Check {log_path}"
-                    )
-                if client.health_check():
-                    ready = True
-                    break
-                time.sleep(1.0)
+        python_exe = config.comfy_dir / ".venv" / "Scripts" / "python.exe"
+        main_py = config.comfy_dir / "main.py"
+        if not python_exe.is_file() or not main_py.is_file():
+            raise FileNotFoundError(
+                f"Cannot auto-start ComfyUI: expected {python_exe} and {main_py}. "
+                "Set PIXELGEN_COMFY_DIR to your ComfyUI installation folder."
+            )
 
-            if not ready:
-                proc.terminate()
-                raise TimeoutError(
-                    f"ComfyUI did not become ready within {startup_timeout:.0f}s. Check {log_path}"
+        parsed = urlparse(config.comfy_url)
+        host = parsed.hostname or "127.0.0.1"
+        port = str(parsed.port or 8188)
+
+        config.output_dir.mkdir(parents=True, exist_ok=True)
+        log_path = config.output_dir / "_comfyui.log"
+        if log_file is None:
+            log_file = log_path.open("a", encoding="utf-8")
+
+        print(f"ComfyUI not running — auto-starting from {config.comfy_dir} on {host}:{port}...")
+        proc = subprocess.Popen(
+            [str(python_exe), str(main_py), "--listen", host, "--port", port],
+            cwd=str(config.comfy_dir),
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+        deadline = time.monotonic() + startup_timeout
+        ready = False
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                raise RuntimeError(
+                    f"ComfyUI exited unexpectedly (code={proc.returncode}). Check {log_path}"
                 )
-            print(f"ComfyUI ready at {config.comfy_url} (log: {log_path})")
+            if client.health_check():
+                ready = True
+                break
+            time.sleep(1.0)
 
+        if not ready:
+            proc.terminate()
+            raise TimeoutError(
+                f"ComfyUI did not become ready within {startup_timeout:.0f}s. Check {log_path}"
+            )
+        print(f"ComfyUI ready at {config.comfy_url} (log: {log_path})")
+
+    client.on_disconnect = _start_if_needed
+
+    try:
+        _start_if_needed()
         yield client
     finally:
         client.close()

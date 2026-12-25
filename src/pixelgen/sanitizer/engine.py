@@ -80,9 +80,11 @@ def _restore_enclosed_non_bg_holes(orig_rgba: np.ndarray, mask: np.ndarray, bg_d
 
     # On pure-white backgrounds (bg_rgb >= 235), bright metallic specular highlights on visors,
     # chestplates, and white eyeballs have rgb_dist < 28 from white and get punched by rembg!
-    # Restore any small enclosed interior hole (< 3.5% of opaque sprite area) on white backgrounds.
+    # Restore small enclosed holes (< 3.5% of opaque area) ONLY when surrounded by bright/mid armor
+    # (median border Oklab L >= 0.36), leaving dark-outlined background gaps (e.g. between arm & torso) transparent!
     if float(np.min(bg_rgb)) >= 235.0:
         max_spec_area = max(16, int(round(float(np.sum(mask)) * 0.035)))
+        ring_pad = max(1, min(6, min(h, w) // 160))
         rem_holes = interior_holes & ~restore
         visited_h = np.zeros((h, w), dtype=bool)
         hy_xs = np.argwhere(rem_holes)
@@ -93,16 +95,39 @@ def _restore_enclosed_non_bg_holes(orig_rgba: np.ndarray, mask: np.ndarray, bg_d
             comp: list[tuple[int, int]] = []
             hq: deque[tuple[int, int]] = deque([(sy_i, sx_i)])
             visited_h[sy_i, sx_i] = True
+            min_y = max_y = sy_i
+            min_x = max_x = sx_i
             while hq:
                 cy, cx = hq.popleft()
                 comp.append((cy, cx))
+                if cy < min_y:
+                    min_y = cy
+                if cy > max_y:
+                    max_y = cy
+                if cx < min_x:
+                    min_x = cx
+                if cx > max_x:
+                    max_x = cx
                 for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
                     if 0 <= ny < h and 0 <= nx < w and rem_holes[ny, nx] and not visited_h[ny, nx]:
                         visited_h[ny, nx] = True
                         hq.append((ny, nx))
             if len(comp) <= max_spec_area:
-                for cy, cx in comp:
-                    restore[cy, cx] = True
+                y0 = max(0, min_y - ring_pad)
+                y1 = min(h, max_y + ring_pad + 1)
+                x0 = max(0, min_x - ring_pad)
+                x1 = min(w, max_x + ring_pad + 1)
+                sub_fg = mask[y0:y1, x0:x1]
+                if np.any(sub_fg):
+                    sub_lab = srgb_to_oklab(orig_rgba[y0:y1, x0:x1, :3][sub_fg])
+                    # Ignore pure-white anti-aliased fringe (L >= 0.90) from rembg mask edge
+                    non_white = sub_lab[sub_lab[:, 0] < 0.90]
+                    if len(non_white) > 0:
+                        med_border_L = float(np.median(non_white[:, 0]))
+                        frac_dark = float(np.mean(non_white[:, 0] < 0.35))
+                        if med_border_L >= 0.36 and frac_dark < 0.45:
+                            for cy, cx in comp:
+                                restore[cy, cx] = True
 
     return mask | restore
 
@@ -615,6 +640,41 @@ def remove_post_rembg_floor_shadow(rgba: np.ndarray) -> np.ndarray:
     return out
 
 
+def isolate_primary_object(rgba: np.ndarray) -> np.ndarray:
+    """Keep only the largest 8-connected foreground component (drops accidental duplicate props/sheets)."""
+    out = rgba.copy()
+    h, w = out.shape[:2]
+    opaque = out[..., 3] >= 128
+    if not np.any(opaque):
+        return out
+
+    visited = np.zeros((h, w), dtype=bool)
+    best_comp: list[tuple[int, int]] = []
+    for y in range(h):
+        for x in range(w):
+            if not opaque[y, x] or visited[y, x]:
+                continue
+            comp: list[tuple[int, int]] = []
+            q: deque[tuple[int, int]] = deque([(y, x)])
+            visited[y, x] = True
+            while q:
+                cy, cx = q.popleft()
+                comp.append((cy, cx))
+                for ny in range(max(0, cy - 1), min(h, cy + 2)):
+                    for nx in range(max(0, cx - 1), min(w, cx + 2)):
+                        if opaque[ny, nx] and not visited[ny, nx]:
+                            visited[ny, nx] = True
+                            q.append((ny, nx))
+            if len(comp) > len(best_comp):
+                best_comp = comp
+
+    keep = np.zeros((h, w), dtype=bool)
+    for cy, cx in best_comp:
+        keep[cy, cx] = True
+    out[~keep] = 0
+    return out
+
+
 def remove_tiny_islands(rgba: np.ndarray, min_pixels: int = 3) -> np.ndarray:
     """Remove tiny detached 1-2px opaque specks floating outside the main sprite body."""
     out = rgba.copy()
@@ -720,6 +780,8 @@ def sanitize_frames(
     else:
         cleaned_bg = working
     cleaned_bg = [remove_tiny_islands(f, min_pixels=3) for f in cleaned_bg]
+    if cfg.isolate_primary_object:
+        cleaned_bg = [isolate_primary_object(f) for f in cleaned_bg]
 
     # 3. Unified scale & foot-pivot grid projection (1:1 pixel-exact when native fits!)
     projected = project_frames_to_grid(cleaned_bg, cfg, native_pixel_grid=snapped_native)
