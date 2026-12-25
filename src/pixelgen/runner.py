@@ -538,6 +538,26 @@ class PipelineRunner:
             frame_paths=[demo_p],
         )
 
+    def export_for_engine(
+        self,
+        asset_dir: Path,
+        engine: str,
+        *,
+        out_dir: Path | None = None,
+        ppu: int = 32,
+        res_prefix: str = "res://",
+    ) -> dict[str, Path]:
+        """Export any generated character, prop, or tileset into native Godot 4 or Unity resources."""
+        from pixelgen.exporters import export_for_engine as _export_engine
+
+        return _export_engine(
+            asset_dir,
+            engine,
+            out_dir=out_dir,
+            ppu=ppu,
+            res_prefix=res_prefix,
+        )
+
     def _export_procedural_hero(
         self,
         raw_img: Image.Image,

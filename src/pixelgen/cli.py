@@ -225,6 +225,14 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--out", type=Path, default=None, help="Optional output .html path")
     pl.add_argument("--open", dest="open_browser", action="store_true", help="Open sandbox.html in default browser")
 
+    # --- export (native Godot 4 .tres / Unity .png.meta exporter) ---
+    exp = sub.add_parser("export", help="Export any spritesheet or tileset directly into Godot 4 (.tres) or Unity (.png.meta)")
+    exp.add_argument("asset_dir", type=Path, help="Exported character, prop, or tileset directory")
+    exp.add_argument("--engine", choices=("godot", "unity"), required=True, help="Target game engine")
+    exp.add_argument("--out-dir", type=Path, default=None, help="Output folder (default: <asset_dir>/<engine>)")
+    exp.add_argument("--ppu", type=int, default=32, help="Unity Pixels Per Unit (default: 32)")
+    exp.add_argument("--res-prefix", default="res://", help="Godot resource path prefix (default: res://)")
+
     # --- sanitize (offline deterministic re-sanitization) ---
     san = sub.add_parser("sanitize", help="Re-sanitize an existing raw PNG sheet offline")
     san.add_argument("input", type=Path)
@@ -458,6 +466,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Playable Sandbox:  {html_path}")
         if args.open_browser:
             webbrowser.open(html_path.as_uri())
+        return 0
+
+    if args.command == "export":
+        outputs = runner.export_for_engine(
+            args.asset_dir,
+            args.engine,
+            out_dir=args.out_dir,
+            ppu=args.ppu,
+            res_prefix=args.res_prefix,
+        )
+        for kind, path in outputs.items():
+            print(f"Exported {kind:<8}: {path}")
         return 0
 
     if args.command == "sanitize":

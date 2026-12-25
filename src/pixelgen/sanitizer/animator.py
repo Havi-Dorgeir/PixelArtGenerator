@@ -714,6 +714,181 @@ def animate_fireflies(
     return frames
 
 
+def animate_sway(
+    base_sprite: Image.Image,
+    n_frames: int = 6,
+) -> list[Image.Image]:
+    """Generate a seamless wind-sway loop for trees, banners, tall grass, and foliage.
+
+    Anchors the bottom 25% (trunk/roots/base) 100% frozen while applying a smooth,
+    height-weighted integer horizontal shear to the upper canopy. Preserves binary
+    alpha and uses strictly existing sprite pixels (zero off-palette colors).
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    h, w = arr.shape[:2]
+    fg = arr[..., 3] >= 128
+    if not np.any(fg):
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    ys, _ = np.nonzero(fg)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    spr_h = max(1, y1 - y0)
+    y_anchor = y1 - max(2, int(round(spr_h * 0.25)))
+    span = max(1.0, float(y_anchor - y0))
+    amp = max(1.0, min(2.5, spr_h / 18.0))
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        theta = 2.0 * math.pi * f_idx / max(1, n_frames)
+        wave = math.sin(theta)
+        canvas = np.zeros_like(arr)
+        # Keep anchored trunk/base 100% pixel-identical
+        canvas[y_anchor:, :, :] = arr[y_anchor:, :, :]
+        for y in range(y0, y_anchor):
+            t_h = (y_anchor - y) / span
+            dx = int(round(amp * (t_h ** 1.45) * wave))
+            if dx == 0:
+                canvas[y] = arr[y]
+            elif dx > 0:
+                if dx < w:
+                    canvas[y, dx:] = arr[y, : w - dx]
+            else:
+                shift = -dx
+                if shift < w:
+                    canvas[y, : w - shift] = arr[y, shift:]
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
+def animate_float(
+    base_sprite: Image.Image,
+    n_frames: int = 6,
+) -> list[Image.Image]:
+    """Generate a seamless levitation bob loop for floating runes, crystals, potions, and loot.
+
+    Uses strictly integer vertical pixel shifts with automatic headroom clamping (never clips
+    the top edge) plus a subtle 1-pixel peak sparkle sampled from the sprite's brightest pixel.
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    h, w = arr.shape[:2]
+    fg = arr[..., 3] >= 128
+    if not np.any(fg):
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    ys, xs = np.nonzero(fg)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    headroom = y0
+    footroom = h - y1
+    if headroom >= 2:
+        amp = 2.0
+        sign = -1.0
+    elif headroom == 1:
+        amp = 1.0
+        sign = -1.0
+    elif footroom >= 1:
+        amp = float(min(2, footroom))
+        sign = 1.0
+    else:
+        amp = 0.0
+        sign = 0.0
+
+    # Sample brightest existing pixel in the sprite for subtle peak shimmer
+    opaque_rgb = arr[fg, :3]
+    lab = srgb_to_oklab(opaque_rgb)
+    bright_idx = int(np.argmax(lab[:, 0]))
+    bright_rgba = np.array([*opaque_rgb[bright_idx].tolist(), 255], dtype=np.uint8)
+
+    # Pick 2 deterministic interior anchor points in upper-middle body for peak glint
+    cy_mid = (y0 + y1) // 2
+    cx_mid = int(np.median(xs))
+    glint_pts = [
+        (max(y0 + 1, cy_mid - max(1, (y1 - y0) // 5)), max(0, min(w - 1, cx_mid - 1))),
+        (max(y0 + 1, cy_mid), max(0, min(w - 1, cx_mid + 1))),
+    ]
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        theta = 2.0 * math.pi * f_idx / max(1, n_frames)
+        t_bob = 0.5 - 0.5 * math.cos(theta)  # 0 -> 1 -> 0 smooth closed loop
+        dy = int(round(sign * amp * t_bob))
+        canvas = np.zeros_like(arr)
+        if dy == 0:
+            canvas[:] = arr
+        elif dy < 0:
+            sh = -dy
+            canvas[: h - sh] = arr[sh:]
+        else:
+            canvas[dy:] = arr[: h - dy]
+
+        # Subtle sparkle at levitation apex (strictly inside opaque silhouette)
+        if t_bob >= 0.72:
+            for gy, gx in glint_pts:
+                ny = gy + dy
+                if 0 <= ny < h and 0 <= gx < w and canvas[ny, gx, 3] >= 128:
+                    canvas[ny, gx] = bright_rgba
+
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
+def animate_water(
+    base_sprite: Image.Image,
+    n_frames: int = 6,
+) -> list[Image.Image]:
+    """Generate a seamless toroidal pixel-art water ripple loop (100% tileable).
+
+    Applies periodic horizontal scanline wave displacement via np.roll (preserving exact
+    left/right and top/bottom seamless tiling) plus gliding surface shimmer highlights
+    sampled strictly from the tile's own brightest pixels.
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    h, w = arr.shape[:2]
+    fg = arr[..., 3] >= 128
+    if not np.any(fg):
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    opaque_rgb = arr[fg, :3]
+    lab = srgb_to_oklab(opaque_rgb)
+    # Sample brightest highlight color already present in the water tile
+    top_idx = int(np.argmax(lab[:, 0]))
+    glint_rgba = np.array([*opaque_rgb[top_idx].tolist(), 255], dtype=np.uint8)
+
+    # 2 full sine periods vertically guarantees exact top-bottom seamless wrap
+    period_y = max(4.0, h / 2.0)
+    wave_amp = max(1.0, min(2.0, w / 24.0))
+
+    # Deterministic 2px wave-crest highlight seeds distributed across the tile
+    crests = [
+        (int(h * 0.18), int(w * 0.20)),
+        (int(h * 0.45), int(w * 0.65)),
+        (int(h * 0.72), int(w * 0.35)),
+        (int(h * 0.88), int(w * 0.80)),
+    ]
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        phase = 2.0 * math.pi * f_idx / max(1, n_frames)
+        canvas = np.empty_like(arr)
+        for y in range(h):
+            dx = int(round(wave_amp * math.sin(2.0 * math.pi * y / period_y + phase)))
+            canvas[y] = np.roll(arr[y], dx, axis=0) if dx != 0 else arr[y]
+
+        # Glide small 2px specular wave crests horizontally (wrapping modulo w)
+        drift_x = int(round(w * f_idx / max(1, n_frames)))
+        for idx, (cy, cx) in enumerate(crests):
+            if (f_idx + idx) % 2 == 0:
+                ny = cy % h
+                nx0 = (cx + drift_x) % w
+                nx1 = (nx0 + 1) % w
+                if canvas[ny, nx0, 3] >= 128:
+                    canvas[ny, nx0] = glint_rgba
+                if canvas[ny, nx1, 3] >= 128:
+                    canvas[ny, nx1] = glint_rgba
+
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
 def build_animation_suite(
     base_sprite: Image.Image,
     animations: list[str],
@@ -722,7 +897,7 @@ def build_animation_suite(
     duration_ms: int = 150,
     side_view: bool = False,
 ) -> tuple[list[Image.Image], list[AnimationTag]]:
-    """Compose any combination of ['idle', 'walk', 'hit', 'death'] into one spritesheet + tags."""
+    """Compose any combination of ['idle', 'walk', 'hit', 'death', 'flame', 'fireflies', 'sway', 'float', 'water']."""
     all_frames: list[Image.Image] = []
     tags: list[AnimationTag] = []
 
@@ -751,8 +926,20 @@ def build_animation_suite(
         elif key == "fireflies":
             seq = animate_fireflies(base_sprite, palette_rgb=palette_rgb, n_frames=8)
             dur = 130
+        elif key == "sway":
+            seq = animate_sway(base_sprite, n_frames=6)
+            dur = 170
+        elif key == "float":
+            seq = animate_float(base_sprite, n_frames=6)
+            dur = 150
+        elif key == "water":
+            seq = animate_water(base_sprite, n_frames=6)
+            dur = 180
         else:
-            raise ValueError(f"Unknown procedural animation '{anim_name}'. Valid: idle, walk, hit, death, flame, fireflies")
+            raise ValueError(
+                f"Unknown procedural animation '{anim_name}'. "
+                "Valid: idle, walk, hit, death, flame, fireflies, sway, float, water"
+            )
 
         all_frames.extend(seq)
         tags.append(

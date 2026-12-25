@@ -93,7 +93,10 @@ def build_playable_sandbox_html(
                     "w": pfw,
                     "h": ph,
                     "frames": n_pf,
-                    "glow": n_pf > 1 or any(k in pname.lower() for k in ("torch", "fire", "flame", "brazier", "lantern", "jar")),
+                    "glow": any(
+                        k in pname.lower()
+                        for k in ("torch", "fire", "flame", "brazier", "lantern", "lamp", "jar", "firefly", "rune", "crystal")
+                    ),
                     "feetOffset": p_feet - (ph / 2.0),
                     "x": px,
                     "y": py,

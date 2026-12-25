@@ -917,3 +917,138 @@ def test_pipeline_runner_equip_mode_offline(tmp_path: Path) -> None:
     assert res.atlas_json_path.is_file()
     atlas = json.loads(res.atlas_json_path.read_text(encoding="utf-8"))
     assert "sockets" in atlas and len(atlas["sockets"]) == 4
+
+
+def test_godot_and_unity_exporters_for_sprites_and_tilesets(tmp_path: Path) -> None:
+    import json
+    from pixelgen.exporters import export_for_engine
+
+    # 1. Character spritesheet with tags + sockets
+    cdir = tmp_path / "knight"
+    cdir.mkdir()
+    sheet = Image.new("RGBA", (64 * 4, 64), (0, 0, 0, 0))
+    for i in range(4):
+        ImageDraw.Draw(sheet).rectangle([i * 64 + 16, 8, i * 64 + 48, 60], fill=(90, 140, 210, 255))
+    sheet.save(cdir / "knight_sheet.png")
+    atlas = {
+        "frames": [
+            {"filename": f"knight {i}.aseprite", "frame": {"x": i * 64, "y": 0, "w": 64, "h": 64}, "duration": 125}
+            for i in range(4)
+        ],
+        "meta": {
+            "frameTags": [
+                {"name": "walk_down", "from": 0, "to": 1},
+                {"name": "attack_down", "from": 2, "to": 3},
+            ]
+        },
+        "sockets": [{"frame": i, "x": 20, "y": 40, "z_order": "front"} for i in range(4)],
+    }
+    (cdir / "knight.json").write_text(json.dumps(atlas), encoding="utf-8")
+
+    # Godot 4 SpriteFrames export
+    g_out = export_for_engine(cdir, "godot", res_prefix="res://assets/knight/")
+    assert g_out["tres"].is_file() and g_out["texture"].is_file() and g_out["sockets"].is_file()
+    tres_txt = g_out["tres"].read_text(encoding="utf-8")
+    assert '[gd_resource type="SpriteFrames"' in tres_txt and "format=3]" in tres_txt
+    assert 'path="res://assets/knight/knight_sheet.png"' in tres_txt
+    assert 'region = Rect2(192, 0, 64, 64)' in tres_txt
+    assert '"name": &"walk_down"' in tres_txt and '"loop": true' in tres_txt
+    assert '"name": &"attack_down"' in tres_txt and '"loop": false' in tres_txt
+
+    # Unity .png.meta export (Point filter, Multiple spriteMode, bottom-up Y=0)
+    u_out = export_for_engine(cdir, "unity", ppu=64)
+    assert u_out["meta"].is_file() and u_out["texture"].is_file() and u_out["sockets"].is_file()
+    meta_txt = u_out["meta"].read_text(encoding="utf-8")
+    assert "spriteMode: 2" in meta_txt and "filterMode: 0" in meta_txt and "textureCompression: 0" in meta_txt
+    assert "spritePixelsToUnits: 64" in meta_txt
+    assert "name: knight_walk_down_0" in meta_txt and "name: knight_attack_down_1" in meta_txt
+    assert "pivot: {x: 0.5, y: 0.0}" in meta_txt
+
+    # 2. Tileset export for Godot 4 (Terrain peering bits) & Unity (bottom-up Y flip)
+    tdir = tmp_path / "valhalla_ts"
+    tdir.mkdir()
+    ts_png = Image.new("RGBA", (128, 128), (60, 100, 60, 255))
+    ts_png.save(tdir / "valhalla_ts_tileset.png")
+    ts_meta = {
+        "tile_size": 32,
+        "cols": 4,
+        "rows": 4,
+        "tiles": {
+            "top_left": {"col": 0, "row": 0, "x": 0, "y": 0, "w": 32, "h": 32},
+            "bottom_right": {"col": 2, "row": 2, "x": 64, "y": 64, "w": 32, "h": 32},
+        },
+    }
+    (tdir / "valhalla_ts_tileset.json").write_text(json.dumps(ts_meta), encoding="utf-8")
+
+    gt_out = export_for_engine(tdir, "godot")
+    gt_txt = gt_out["tres"].read_text(encoding="utf-8")
+    assert '[gd_resource type="TileSet"' in gt_txt
+    assert 'path="res://valhalla_ts_tileset.png"' in gt_txt
+    assert "texture_region_size = Vector2i(32, 32)" in gt_txt
+    assert "1:1/0/terrains_peering_bit/top_left_corner = 0" in gt_txt
+
+    ut_out = export_for_engine(tdir, "unity", ppu=32)
+    ut_txt = ut_out["meta"].read_text(encoding="utf-8")
+    assert "name: valhalla_ts_top_left" in ut_txt
+    # Row 0 (y=0, h=32) in 128px image must map to Unity bottom-up y = 128 - 32 = 96
+    assert "y: 96" in ut_txt
+
+
+def test_environment_procedural_animations_sway_float_water_invariants() -> None:
+    from pixelgen.sanitizer import build_animation_suite
+
+    # 1. Sway on a 48x48 pine tree: trunk bottom 25% must stay 100% frozen, canopy must sway
+    tree = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    td = ImageDraw.Draw(tree)
+    td.rectangle([21, 32, 26, 44], fill=(95, 60, 35, 255))   # trunk
+    td.polygon([(24, 6), (10, 33), (38, 33)], fill=(45, 115, 65, 255))  # canopy
+    allowed_tree = {(95, 60, 35), (45, 115, 65)}
+
+    sway_frames, sway_tags = build_animation_suite(tree, ["sway"])
+    assert len(sway_frames) == 6 and sway_tags[0].name == "sway"
+    tree_arr = np.asarray(tree)
+    sway_unique = set()
+    for f in sway_frames:
+        arr = np.asarray(f)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+        assert np.array_equal(arr[36:45, :, :], tree_arr[36:45, :, :]), "Tree trunk base must stay frozen"
+        for rgb in np.unique(arr[arr[..., 3] == 255, :3], axis=0):
+            assert tuple(int(v) for v in rgb) in allowed_tree
+        sway_unique.add(arr.tobytes())
+    assert len(sway_unique) >= 3, "Tree canopy must visibly sway"
+
+    # 2. Float on a 32x32 crystal: smooth vertical bob without clipping or off-palette colors
+    crystal = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(crystal)
+    cd.rectangle([12, 8, 19, 24], fill=(60, 170, 235, 255))
+    cd.rectangle([14, 11, 16, 15], fill=(210, 245, 255, 255))
+    allowed_crys = {(60, 170, 235), (210, 245, 255)}
+
+    float_frames, float_tags = build_animation_suite(crystal, ["float"])
+    assert len(float_frames) == 6 and float_tags[0].name == "float"
+    top_ys = set()
+    for f in float_frames:
+        arr = np.asarray(f)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+        for rgb in np.unique(arr[arr[..., 3] == 255, :3], axis=0):
+            assert tuple(int(v) for v in rgb) in allowed_crys
+        top_ys.add(int(np.nonzero(arr[..., 3] >= 128)[0].min()))
+    assert len(top_ys) >= 2, "Floating crystal must bob vertically"
+
+    # 3. Water on a 32x32 opaque tile: preserves 100% opaque alpha & strictly existing palette
+    water = Image.new("RGBA", (32, 32), (35, 90, 155, 255))
+    wd = ImageDraw.Draw(water)
+    wd.rectangle([4, 6, 14, 8], fill=(70, 145, 205, 255))
+    wd.rectangle([18, 20, 26, 22], fill=(165, 220, 245, 255))
+    allowed_water = {(35, 90, 155), (70, 145, 205), (165, 220, 245)}
+
+    water_frames, water_tags = build_animation_suite(water, ["water"])
+    assert len(water_frames) == 6 and water_tags[0].name == "water"
+    water_unique = set()
+    for f in water_frames:
+        arr = np.asarray(f)
+        assert int(arr[..., 3].min()) == 255, "Water tile must stay 100% opaque"
+        for rgb in np.unique(arr[..., :3].reshape(-1, 3), axis=0):
+            assert tuple(int(v) for v in rgb) in allowed_water
+        water_unique.add(arr.tobytes())
+    assert len(water_unique) >= 5, "Water tile must visibly ripple across frames"
