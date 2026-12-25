@@ -1362,7 +1362,7 @@
             </select>
             <button class="px-btn sm" data-i18n="btn_apply" onclick="applyRerig()">Apply</button>
           </div>
-          <label class="check-row"><input type="checkbox" id="rerigIsolate" /> <span data-i18n="lbl_isolate">Isolate Primary</span></label>
+          <label class="check-row"><input type="checkbox" id="rerigIsolate" checked /> <span data-i18n="lbl_isolate">Isolate Primary</span></label>
         </div>
 
         <div class="divider"></div>
@@ -1522,7 +1522,7 @@ const state = {
   curFrame: 0,
   curTagIdx: 0,
   lastTick: 0,
-  selectedAnims: new Set(['walk']),
+  selectedAnims: new Set(['idle', 'walk', 'attack']),
   sideSelectedAnims: new Set(['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death']),
   uploadFile: null,
   sideUploadFile: null,

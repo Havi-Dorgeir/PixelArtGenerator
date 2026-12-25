@@ -262,7 +262,10 @@ class PipelineRunner:
             isolate_primary_object=(
                 recipe.isolate_primary
                 if recipe.isolate_primary is not None
-                else (recipe.mode == RecipeMode.STATIC and recipe.archetype == "static_prop")
+                else (
+                    recipe.mode in (RecipeMode.HERO, RecipeMode.SIDESCROLLER)
+                    or (recipe.mode == RecipeMode.STATIC and recipe.archetype == "static_prop")
+                )
             ),
         )
 

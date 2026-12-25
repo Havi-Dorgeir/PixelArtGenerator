@@ -601,6 +601,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
                         bg_mode=bg_mode,
                         outline=outline_mode,
                         pivot=PivotMode.BOTTOM_CENTER,
+                        isolate_primary_object=(bg_mode == BgRemoveMode.REMBG),
                     )
                     clean_frames, pal_hex = sanitize_frames([raw_arr], san_cfg)
                     base_sprite = clean_frames[0]
@@ -678,9 +679,9 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
         rel_dir: str = Form(...),
         animation: str = Form(...),
         size: int = Form(0),
-        isolate_primary: bool = Form(False),
+        isolate_primary: bool = Form(True),
     ) -> dict[str, Any]:
-        """Instant 0-GPU procedural animation re-rig from an existing asset's raw or sheet PNG."""
+        """Instant 0-GPU procedural animation re-rig from an existing asset's raw or frame-0 sheet PNG."""
         src_dir = _safe_under(cfg.output_dir, rel_dir)
         if not src_dir.is_dir():
             raise HTTPException(status_code=404, detail="Asset folder not found")
@@ -693,18 +694,27 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             sheets = sorted(src_dir.glob("*_sheet.png"))
             if not sheets:
                 raise HTTPException(status_code=404, detail="No raw or sheet PNG found in asset folder")
-            in_png = sheets[0]
+            # Crop strictly Frame 0 from multi-frame horizontal strips so we never shrink all frames into 1!
+            with Image.open(sheets[0]) as sh_im:
+                sw, sh = sh_im.size
+                if sw > sh:
+                    fw = sh
+                    f0_path = src_dir / "_rerig_frame0.png"
+                    sh_im.crop((0, 0, fw, sh)).save(f0_path, format="PNG")
+                    in_png = f0_path
+                else:
+                    in_png = sheets[0]
             bg_mode = BgRemoveMode.NONE
 
         base_name = src_dir.name
         anim_clean = animation.strip().lower()
         out_name = f"{base_name}_{anim_clean}"
-        target_size = size if size >= 8 else 48
+        target_size = size if size >= 8 else 64
         if size < 8:
             sheets = sorted(src_dir.glob("*_sheet.png"))
             if sheets:
                 with Image.open(sheets[0]) as im:
-                    target_size = max(16, min(160, im.height))
+                    target_size = max(32, min(160, im.height))
 
         recipe = AssetRecipe(
             name=out_name,
@@ -713,7 +723,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             animations=[anim_clean],
             size=target_size,
             bg_mode=bg_mode,
-            isolate_primary=isolate_primary,
+            isolate_primary=isolate_primary if bg_mode == BgRemoveMode.REMBG else False,
         )
         res = runner.run(recipe, out_dir=cfg.output_dir / out_name)
         rel = res.sheet_png_path.parent.resolve().relative_to(cfg.output_dir.resolve()).as_posix()
