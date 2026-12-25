@@ -233,6 +233,12 @@ def main(argv: list[str] | None = None) -> int:
     exp.add_argument("--ppu", type=int, default=32, help="Unity Pixels Per Unit (default: 32)")
     exp.add_argument("--res-prefix", default="res://", help="Godot resource path prefix (default: res://)")
 
+    # --- ui (local Aseprite-style retro Web UI) ---
+    ui = sub.add_parser("ui", help="Launch PixelGen Forge local retro pixel-art Web UI")
+    ui.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    ui.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    ui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
+
     # --- sanitize (offline deterministic re-sanitization) ---
     san = sub.add_parser("sanitize", help="Re-sanitize an existing raw PNG sheet offline")
     san.add_argument("input", type=Path)
@@ -478,6 +484,25 @@ def main(argv: list[str] | None = None) -> int:
         )
         for kind, path in outputs.items():
             print(f"Exported {kind:<8}: {path}")
+        return 0
+
+    if args.command == "ui":
+        import threading
+        import time
+        import webbrowser
+        import uvicorn
+        from pixelgen.web import create_app
+
+        url = f"http://{args.host}:{args.port}"
+        print(f"Starting PixelGen Forge UI at {url} ...")
+        if not args.no_open:
+            def _open() -> None:
+                time.sleep(0.9)
+                webbrowser.open(url)
+            threading.Thread(target=_open, daemon=True).start()
+
+        app = create_app(cfg)
+        uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
         return 0
 
     if args.command == "sanitize":

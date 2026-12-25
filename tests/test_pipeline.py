@@ -1052,3 +1052,58 @@ def test_environment_procedural_animations_sway_float_water_invariants() -> None
             assert tuple(int(v) for v in rgb) in allowed_water
         water_unique.add(arr.tobytes())
     assert len(water_unique) >= 5, "Water tile must visibly ripple across frames"
+
+
+def test_web_ui_fastapi_endpoints_and_path_traversal_guard(tmp_path: Path) -> None:
+    import json
+    from fastapi.testclient import TestClient
+    from pixelgen.config import PipelineConfig
+    from pixelgen.web import create_app
+
+    out_dir = tmp_path / "output"
+    cdir = out_dir / "hero_demo"
+    cdir.mkdir(parents=True)
+    sheet = Image.new("RGBA", (64 * 2, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(sheet).rectangle([16, 12, 48, 56], fill=(80, 140, 220, 255))
+    ImageDraw.Draw(sheet).rectangle([80, 12, 112, 56], fill=(80, 140, 220, 255))
+    sheet.save(cdir / "hero_demo_sheet.png")
+    (cdir / "hero_demo.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"filename": "0", "frame": {"x": 0, "y": 0, "w": 64, "h": 64}, "duration": 150},
+                    {"filename": "1", "frame": {"x": 64, "y": 0, "w": 64, "h": 64}, "duration": 150},
+                ],
+                "meta": {"frameTags": [{"name": "idle", "from": 0, "to": 1}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    app = create_app(PipelineConfig(output_dir=out_dir))
+    client = TestClient(app)
+
+    r_home = client.get("/")
+    assert r_home.status_code == 200 and "PIXELGEN FORGE" in r_home.text
+
+    r_meta = client.get("/api/meta")
+    assert r_meta.status_code == 200
+    meta = r_meta.json()
+    assert "sway" in meta["animations"] and "water" in meta["animations"]
+
+    r_assets = client.get("/api/assets")
+    assert r_assets.status_code == 200
+    assets = r_assets.json()["assets"]
+    assert len(assets) == 1 and assets[0]["name"] == "hero_demo"
+
+    # Export to Godot via Web API
+    r_exp = client.post("/api/export", data={"rel_dir": "hero_demo", "engine": "godot"})
+    assert r_exp.status_code == 200 and r_exp.json()["ok"] is True
+
+    # Sandbox HTML endpoint
+    r_sb = client.get("/api/sandbox", params={"character": "hero_demo"})
+    assert r_sb.status_code == 200 and "data:image/png;base64," in r_sb.text
+
+    # Path traversal must be rejected (403 or 404)
+    r_bad = client.get("/api/files/../../Windows/win.ini")
+    assert r_bad.status_code in (400, 403, 404)

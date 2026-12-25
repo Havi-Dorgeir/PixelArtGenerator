@@ -1,0 +1,1388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PixelGen Forge — Retro Pixel-Art Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg-desktop: #251f2d;
+    --panel: #41374d;
+    --panel-hi: #6c5e7e;
+    --panel-lo: #231c2b;
+    --panel-edge: #120e17;
+    --well: #1b1622;
+    --well-hi: #564a66;
+    --well-lo: #100c14;
+    --text: #f3e6d3;
+    --text-dim: #b9acc2;
+    --teal: #5197a0;
+    --teal-hi: #80ccd4;
+    --teal-lo: #285860;
+    --amber: #d97634;
+    --amber-hi: #f8b373;
+    --amber-lo: #7d3610;
+    --gold: #f0c24b;
+    --green: #6bc45a;
+    --red: #d95050;
+    --font-px: 'Silkscreen', 'Consolas', 'Courier New', monospace;
+    --font-mono: 'Consolas', 'Lucida Console', monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-radius: 0 !important;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg-desktop);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Retro Aseprite 2px Pixel Bevels */
+  .bevel-out {
+    background: var(--panel);
+    border: 2px solid var(--panel-edge);
+    box-shadow:
+      inset 2px 2px 0 var(--panel-hi),
+      inset -2px -2px 0 var(--panel-lo);
+  }
+
+  .bevel-in {
+    background: var(--well);
+    border: 2px solid var(--panel-edge);
+    box-shadow:
+      inset 2px 2px 0 var(--well-lo),
+      inset -2px -2px 0 var(--well-hi);
+  }
+
+  .px-btn {
+    font-family: var(--font-px);
+    font-size: 10px;
+    letter-spacing: 0.4px;
+    color: var(--text);
+    background: #524661;
+    border: 2px solid var(--panel-edge);
+    box-shadow:
+      inset 2px 2px 0 #7b6c8f,
+      inset -2px -2px 0 #2e2538;
+    padding: 6px 10px;
+    cursor: pointer;
+    text-transform: uppercase;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.1;
+  }
+  .px-btn:hover { background: #605372; }
+  .px-btn:active {
+    transform: translate(1px, 1px);
+    box-shadow:
+      inset 2px 2px 0 #2e2538,
+      inset -2px -2px 0 #7b6c8f;
+  }
+  .px-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .px-btn.active, .px-btn.teal {
+    background: var(--teal);
+    color: #0e1a1d;
+    font-weight: 700;
+    box-shadow:
+      inset 2px 2px 0 var(--teal-hi),
+      inset -2px -2px 0 var(--teal-lo);
+  }
+  .px-btn.teal:hover { background: #61abb4; }
+
+  .px-btn.amber {
+    background: var(--amber);
+    color: #1c0c04;
+    font-weight: 700;
+    box-shadow:
+      inset 2px 2px 0 var(--amber-hi),
+      inset -2px -2px 0 var(--amber-lo);
+  }
+  .px-btn.amber:hover { background: #e88442; }
+
+  .px-btn.sm {
+    font-size: 9px;
+    padding: 4px 7px;
+  }
+
+  /* Layout Shell */
+  .app {
+    display: grid;
+    grid-template-rows: 46px 1fr 26px;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Top Aseprite-style Menu Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    gap: 12px;
+    background: #352c40;
+    border-bottom: 2px solid var(--panel-edge);
+    box-shadow: inset 0 2px 0 #5b4d6b, inset 0 -2px 0 #1f1926;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-px);
+    font-size: 13px;
+    color: var(--gold);
+    text-shadow: 2px 2px 0 #120e17;
+  }
+
+  .brand-icon {
+    width: 22px;
+    height: 22px;
+    background: var(--amber);
+    border: 2px solid #120e17;
+    box-shadow: inset 2px 2px 0 var(--amber-hi), inset -2px -2px 0 var(--amber-lo);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    color: #1c0c04;
+  }
+
+  .nav-tabs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .comfy-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    background: var(--well);
+    border: 2px solid var(--panel-edge);
+    font-size: 11px;
+  }
+
+  .led {
+    width: 10px;
+    height: 10px;
+    border: 2px solid #120e17;
+    background: var(--red);
+    display: inline-block;
+  }
+  .led.on { background: var(--green); }
+
+  /* Main 3-Pane Studio Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 332px 1fr 272px;
+    gap: 6px;
+    padding: 6px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .workspace.gallery-mode {
+    grid-template-columns: 1fr 340px;
+  }
+
+  .workspace.sandbox-mode {
+    grid-template-columns: 280px 1fr;
+  }
+
+  .pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .pane-title {
+    font-family: var(--font-px);
+    font-size: 10px;
+    color: var(--gold);
+    background: #332a3e;
+    padding: 6px 8px;
+    border-bottom: 2px solid var(--panel-edge);
+    text-shadow: 1px 1px 0 #120e17;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .pane-body {
+    padding: 8px;
+    overflow-y: auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* Retro Scrollbar */
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track { background: #1e1826; border-left: 2px solid #120e17; }
+  ::-webkit-scrollbar-thumb {
+    background: #5b4d6d;
+    border: 2px solid #120e17;
+    box-shadow: inset 2px 2px 0 #807094, inset -2px -2px 0 #33293f;
+  }
+
+  /* Form Controls */
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .field label {
+    font-family: var(--font-px);
+    font-size: 9px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%;
+    background: var(--well);
+    color: var(--text);
+    border: 2px solid var(--panel-edge);
+    box-shadow: inset 2px 2px 0 var(--well-lo), inset -1px -1px 0 var(--well-hi);
+    padding: 5px 7px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    outline: none;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--teal-hi);
+  }
+  textarea { resize: vertical; min-height: 56px; }
+
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .chip-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .chip {
+    font-family: var(--font-px);
+    font-size: 8px;
+    padding: 4px 6px;
+    background: #332a3e;
+    color: var(--text-dim);
+    border: 2px solid var(--panel-edge);
+    cursor: pointer;
+    text-transform: uppercase;
+  }
+  .chip.on {
+    background: var(--teal);
+    color: #0e1a1d;
+    font-weight: 700;
+    box-shadow: inset 1px 1px 0 var(--teal-hi), inset -1px -1px 0 var(--teal-lo);
+  }
+
+  .dropzone {
+    padding: 10px;
+    text-align: center;
+    cursor: pointer;
+    border: 2px dashed var(--teal);
+    background: #1d1825;
+    color: var(--text-dim);
+    font-size: 11px;
+  }
+  .dropzone.drag { background: #26353c; border-color: var(--gold); color: var(--text); }
+  .dropzone img {
+    max-width: 96px;
+    max-height: 96px;
+    image-rendering: pixelated;
+    margin-top: 6px;
+    border: 2px solid var(--panel-edge);
+  }
+
+  /* Center Viewport */
+  .viewport-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    background: #362d42;
+    border-bottom: 2px solid var(--panel-edge);
+  }
+
+  .canvas-stage {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    overflow: auto;
+    position: relative;
+  }
+
+  .canvas-stage.bg-checker {
+    background-color: #2b2633;
+    background-image:
+      linear-gradient(45deg, #393244 25%, transparent 25%),
+      linear-gradient(-45deg, #393244 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #393244 75%),
+      linear-gradient(-45deg, transparent 75%, #393244 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .canvas-stage.bg-dark { background: #16131c; }
+  .canvas-stage.bg-light { background: #d6cfc2; }
+
+  #previewCanvas {
+    image-rendering: pixelated;
+    border: 2px solid #120e17;
+    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+  }
+
+  /* Aseprite-style Bottom Timeline */
+  .timeline-bar {
+    background: #2f2739;
+    border-top: 2px solid var(--panel-edge);
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .timeline-cells {
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .frame-cell {
+    min-width: 24px;
+    height: 22px;
+    background: #1e1926;
+    border: 2px solid #120e17;
+    color: var(--text-dim);
+    font-family: var(--font-px);
+    font-size: 9px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .frame-cell.in-tag { background: #364552; color: var(--text); }
+  .frame-cell.cur {
+    background: var(--gold);
+    color: #1c1204;
+    font-weight: 700;
+  }
+
+  /* Console Log Drawer */
+  .log-box {
+    height: 112px;
+    padding: 6px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #9be090;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    line-height: 1.35;
+  }
+
+  /* Palette Swatches */
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 2px;
+    padding: 4px;
+  }
+  .swatch {
+    aspect-ratio: 1;
+    border: 1px solid #120e17;
+    cursor: pointer;
+  }
+  .swatch:hover { outline: 2px solid var(--gold); z-index: 2; }
+
+  /* Gallery Grid */
+  .gallery-controls {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    background: #362d42;
+    border-bottom: 2px solid var(--panel-edge);
+  }
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 8px;
+    padding: 8px;
+    overflow-y: auto;
+    flex: 1;
+    align-content: start;
+  }
+  .asset-card {
+    background: #362d42;
+    border: 2px solid var(--panel-edge);
+    box-shadow: inset 2px 2px 0 #5b4d6d, inset -2px -2px 0 #201a28;
+    padding: 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .asset-card:hover { background: #453a54; }
+  .asset-card.selected {
+    border-color: var(--gold);
+    background: #4b405c;
+  }
+  .asset-thumb {
+    height: 96px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background-color: #241f2b;
+    background-image:
+      linear-gradient(45deg, #30293a 25%, transparent 25%),
+      linear-gradient(-45deg, #30293a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #30293a 75%),
+      linear-gradient(-45deg, transparent 75%, #30293a 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    border: 2px solid #120e17;
+  }
+  .asset-thumb img {
+    max-width: 90%;
+    max-height: 90%;
+    image-rendering: pixelated;
+  }
+  .asset-name {
+    font-family: var(--font-px);
+    font-size: 9px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .asset-meta {
+    font-size: 10px;
+    color: var(--text-dim);
+    display: flex;
+    justify-content: space-between;
+  }
+  .badge {
+    font-family: var(--font-px);
+    font-size: 8px;
+    padding: 1px 4px;
+    border: 1px solid #120e17;
+    background: #292233;
+    color: var(--teal-hi);
+  }
+
+  /* Sandbox Frame */
+  #sandboxFrame {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #121016;
+  }
+
+  /* Bottom Status Bar */
+  .statusbar {
+    background: #2b2334;
+    border-top: 2px solid var(--panel-edge);
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .hidden { display: none !important; }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .divider {
+    height: 2px;
+    background: var(--panel-edge);
+    box-shadow: 0 1px 0 var(--panel-hi);
+    margin: 2px 0;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">⚒</div>
+      <span>PIXELGEN FORGE</span>
+    </div>
+    <nav class="nav-tabs">
+      <button class="px-btn active" id="tabForge" onclick="switchTab('forge')">Forge</button>
+      <button class="px-btn" id="tabGallery" onclick="switchTab('gallery')">Gallery</button>
+      <button class="px-btn" id="tabSandbox" onclick="switchTab('sandbox')">Sandbox</button>
+    </nav>
+    <div class="comfy-pill">
+      <span class="led" id="comfyLed"></span>
+      <span id="comfyStatus">ComfyUI: checking...</span>
+      <button class="px-btn sm" onclick="freeVram()" title="Flush CUDA VRAM cache">Free VRAM</button>
+    </div>
+  </header>
+
+  <!-- WORKSPACE -->
+  <main class="workspace" id="workspace">
+    <!-- LEFT PANE: FORGE INSPECTOR (shown in Forge tab) -->
+    <section class="pane bevel-out" id="forgePane">
+      <div class="pane-title">
+        <span>RECIPE INSPECTOR</span>
+        <span id="modeBadge" class="badge">HERO</span>
+      </div>
+      <div class="pane-body">
+        <div class="field">
+          <label>Generation Mode</label>
+          <div class="mode-grid" id="modeGrid">
+            <button class="px-btn sm active" data-mode="hero">Hero</button>
+            <button class="px-btn sm" data-mode="hero_4dir">4/8-Dir</button>
+            <button class="px-btn sm" data-mode="img2img">Img2Img</button>
+            <button class="px-btn sm" data-mode="static">Prop</button>
+            <button class="px-btn sm" data-mode="tileset">Tileset</button>
+            <button class="px-btn sm" data-mode="equip">Equip</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Asset Name</label>
+          <input type="text" id="fName" value="nordic_warrior" placeholder="my_sprite_name" />
+        </div>
+
+        <div class="field" id="promptBlock">
+          <label id="promptLabel">Prompt</label>
+          <textarea id="fPrompt" placeholder="e.g. viking shieldmaiden with fur cloak, top-down rpg sprite">armored viking warrior with round shield and fur cloak</textarea>
+        </div>
+
+        <div class="field hidden" id="overlayBlock">
+          <label>Overlay Surface Prompt (3x3 Autotile)</label>
+          <input type="text" id="fOverlay" placeholder="e.g. lush green nordic moss grass" />
+        </div>
+
+        <div class="field hidden" id="uploadBlock">
+          <label id="uploadLabel">Source Image (PNG / JPG)</label>
+          <div class="dropzone" id="dropzone">
+            <div>Drop PNG/JPG here or click to browse</div>
+            <input type="file" id="fUpload" accept="image/*" class="hidden" />
+            <img id="uploadPreview" class="hidden" />
+          </div>
+        </div>
+
+        <div class="field hidden" id="equipBlock">
+          <label>Character Asset</label>
+          <select id="fEquipChar"></select>
+          <label style="margin-top:4px;">Weapon Prop</label>
+          <select id="fEquipWeapon"></select>
+          <div class="field-row" style="margin-top:4px;">
+            <div class="field">
+              <label>Combat</label>
+              <select id="fCombat">
+                <option value="none">None</option>
+                <option value="slash" selected>Slash</option>
+                <option value="cast">Cast</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Scale</label>
+              <input type="number" id="fWeaponScale" value="1.0" step="0.1" min="0.3" max="2.5" />
+            </div>
+          </div>
+        </div>
+
+        <div class="field-row" id="styleRow">
+          <div class="field">
+            <label>Style Preset</label>
+            <select id="fStyle"></select>
+          </div>
+          <div class="field">
+            <label>Seed</label>
+            <input type="number" id="fSeed" value="42" />
+          </div>
+        </div>
+
+        <div class="field-row" id="sizeOutlineRow">
+          <div class="field">
+            <label id="sizeLabel">Sprite Size</label>
+            <select id="fSize">
+              <option value="32">32 x 32</option>
+              <option value="48">48 x 48</option>
+              <option value="64" selected>64 x 64</option>
+              <option value="96">96 x 96</option>
+              <option value="160">160 x 160</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Outline</label>
+            <select id="fOutline">
+              <option value="black">black</option>
+              <option value="smart">smart</option>
+              <option value="sel_out">sel_out</option>
+              <option value="none">none</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-row" id="paletteRow">
+          <div class="field">
+            <label>Palette Mode</label>
+            <select id="fPalMode">
+              <option value="auto" selected>auto</option>
+              <option value="strict">strict</option>
+              <option value="expandable">expandable</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Max Colors</label>
+            <input type="number" id="fMaxColors" value="24" min="2" max="128" />
+          </div>
+        </div>
+
+        <div class="field hidden" id="img2imgOpts">
+          <div class="field-row">
+            <div class="field">
+              <label>Denoise (0.2-0.9)</label>
+              <input type="number" id="fDenoise" value="0.55" step="0.05" min="0.15" max="0.95" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <label class="check-row"><input type="checkbox" id="fLockShape" /> Lock Shape</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="field hidden" id="dirOpts">
+          <div class="field-row">
+            <div class="field">
+              <label>Directions</label>
+              <select id="fNumDirs">
+                <option value="4">4-Dir</option>
+                <option value="8" selected>8-Dir (3D)</option>
+              </select>
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <label class="check-row"><input type="checkbox" id="fUse3d" checked /> 3D Guided</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="field hidden" id="propOpts">
+          <label class="check-row"><input type="checkbox" id="fIsolatePrimary" checked /> Isolate Primary Object</label>
+        </div>
+
+        <div class="field" id="animChipsBlock">
+          <label>Procedural Animations</label>
+          <div class="chip-grid" id="animChips"></div>
+        </div>
+
+        <button class="px-btn amber" id="btnGenerate" style="width:100%; padding:10px; margin-top:4px;" onclick="startGenerate()">
+          ⚡ FORGE ASSET
+        </button>
+      </div>
+    </section>
+
+    <!-- GALLERY LEFT PANE (shown in Gallery tab) -->
+    <section class="pane bevel-out hidden" id="galleryPane">
+      <div class="pane-title">
+        <span>OUTPUT LIBRARY</span>
+        <button class="px-btn sm" onclick="loadAssets()">Refresh</button>
+      </div>
+      <div class="gallery-controls">
+        <button class="px-btn sm active" data-filter="all" onclick="setGalleryFilter('all', this)">All</button>
+        <button class="px-btn sm" data-filter="character" onclick="setGalleryFilter('character', this)">Chars</button>
+        <button class="px-btn sm" data-filter="prop" onclick="setGalleryFilter('prop', this)">Props</button>
+        <button class="px-btn sm" data-filter="tileset" onclick="setGalleryFilter('tileset', this)">Tilesets</button>
+        <input type="text" id="gallerySearch" placeholder="Search assets..." oninput="renderGallery()" style="max-width:190px; margin-left:auto;" />
+      </div>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </section>
+
+    <!-- SANDBOX LEFT PANE (shown in Sandbox tab) -->
+    <section class="pane bevel-out hidden" id="sandboxControlsPane">
+      <div class="pane-title"><span>ARENA SETUP</span></div>
+      <div class="pane-body">
+        <div class="field">
+          <label>Playable Character</label>
+          <select id="sbChar"></select>
+        </div>
+        <div class="field">
+          <label>Floor Tileset (Optional)</label>
+          <select id="sbTileset"></select>
+        </div>
+        <div class="field">
+          <label>Props Folder (Y-Sorted)</label>
+          <select id="sbProps"></select>
+        </div>
+        <button class="px-btn teal" style="width:100%; padding:9px;" onclick="launchSandbox()">
+          ▶ LAUNCH ARENA
+        </button>
+        <div class="divider"></div>
+        <div style="font-size:11px; color:var(--text-dim); line-height:1.5;">
+          <b>Controls inside Arena:</b><br/>
+          • <b>WASD / Arrows</b> — 8-dir walk<br/>
+          • <b>Space</b> — Attack / Cast<br/>
+          • <b>1 / 2 / 3</b> — Zoom<br/>
+          • <b>T</b> — Ground shadow · <b>P</b> — Props
+        </div>
+      </div>
+    </section>
+
+    <!-- CENTER PANE: LIVE PIXEL VIEWPORT (Forge tab) -->
+    <section class="pane bevel-out" id="viewportPane">
+      <div class="pane-title">
+        <span id="vpTitle">LIVE PIXEL VIEWPORT</span>
+        <span id="vpDims" class="badge">NO ASSET</span>
+      </div>
+      <div class="viewport-toolbar">
+        <button class="px-btn sm teal" id="btnPlayPause" onclick="togglePlay()">❚❚ Pause</button>
+        <select id="vpTagSelect" onchange="selectTag()" style="width:auto; min-width:130px;"></select>
+        <select id="vpZoom" onchange="renderFrame()" style="width:auto;">
+          <option value="2">2x</option>
+          <option value="4" selected>4x</option>
+          <option value="6">6x</option>
+          <option value="8">8x</option>
+        </select>
+        <button class="px-btn sm active" id="bgChecker" onclick="setStageBg('checker')">Check</button>
+        <button class="px-btn sm" id="bgDark" onclick="setStageBg('dark')">Dark</button>
+        <button class="px-btn sm" id="bgLight" onclick="setStageBg('light')">Light</button>
+        <button class="px-btn sm" id="btnGrid" onclick="toggleGrid()">Grid</button>
+      </div>
+      <div class="canvas-stage bg-checker" id="canvasStage">
+        <canvas id="previewCanvas" width="256" height="256"></canvas>
+      </div>
+      <div class="timeline-bar">
+        <div style="display:flex; justify-content:space-between; font-size:10px; color:var(--text-dim);">
+          <span>TIMELINE</span>
+          <span id="frameCounter">Frame 0 / 0</span>
+        </div>
+        <div class="timeline-cells" id="timelineCells"></div>
+      </div>
+      <div class="pane-title" style="border-top:2px solid var(--panel-edge);">
+        <span>PIPELINE CONSOLE</span>
+        <span id="jobBadge" class="badge">IDLE</span>
+      </div>
+      <div class="log-box bevel-in" id="logBox">&gt; PixelGen Forge ready. Select an asset from Gallery or forge a new one.</div>
+    </section>
+
+    <!-- SANDBOX VIEWPORT (Sandbox tab) -->
+    <section class="pane bevel-out hidden" id="sandboxFramePane">
+      <div class="pane-title">
+        <span>INTERACTIVE HTML5 SANDBOX</span>
+        <span id="sbActiveBadge" class="badge">READY</span>
+      </div>
+      <iframe id="sandboxFrame"></iframe>
+    </section>
+
+    <!-- RIGHT PANE: ASSET INSPECTOR & ENGINE EXPORT (Forge + Gallery) -->
+    <section class="pane bevel-out" id="exportPane">
+      <div class="pane-title"><span>ASSET &amp; EXPORT</span></div>
+      <div class="pane-body">
+        <div class="bevel-in" style="padding:8px; line-height:1.55;" id="assetStats">
+          <div style="color:var(--gold); font-family:var(--font-px); font-size:10px;">No Asset Selected</div>
+          <div style="color:var(--text-dim); margin-top:4px;">Pick any sprite in Gallery or forge a new asset.</div>
+        </div>
+
+        <div class="field">
+          <label>Indexed Palette (Click Hex)</label>
+          <div class="swatch-grid bevel-in" id="swatchGrid"></div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <label>Quick Re-Rig (0 GPU)</label>
+          <div class="field-row">
+            <select id="rerigAnim">
+              <option value="sway">sway (wind)</option>
+              <option value="float">float (bob)</option>
+              <option value="flame">flame (fire)</option>
+              <option value="fireflies">fireflies</option>
+              <option value="water">water</option>
+              <option value="walk">walk (4f)</option>
+              <option value="idle">idle (2f)</option>
+            </select>
+            <button class="px-btn sm" onclick="applyRerig()">Apply</button>
+          </div>
+          <label class="check-row"><input type="checkbox" id="rerigIsolate" /> Isolate Primary</label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <label>Game Engine Export</label>
+          <button class="px-btn teal" style="width:100%;" onclick="exportAsset('godot')">Export Godot 4 (.tres)</button>
+          <div class="field-row" style="margin-top:4px;">
+            <input type="number" id="unityPpu" value="32" min="8" max="256" title="Unity Pixels Per Unit" />
+            <button class="px-btn teal" onclick="exportAsset('unity')">Unity .meta</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field" style="gap:5px;">
+          <button class="px-btn" style="width:100%;" onclick="sendToSandbox()">▶ Play in Sandbox</button>
+          <button class="px-btn" style="width:100%;" onclick="openFolder()">📁 Open Folder</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- STATUS BAR -->
+  <footer class="statusbar">
+    <span id="statusLeft">Ready</span>
+    <span id="statusRight">PixelGen Forge · Local-First Pixel Art Engine</span>
+  </footer>
+</div>
+
+<script>
+const state = {
+  tab: 'forge',
+  mode: 'hero',
+  meta: null,
+  assets: [],
+  propDirs: [],
+  galleryFilter: 'all',
+  selected: null,
+  sheetImg: null,
+  playing: true,
+  showGrid: false,
+  curFrame: 0,
+  curTagIdx: 0,
+  lastTick: 0,
+  selectedAnims: new Set(['walk']),
+  uploadFile: null,
+  activeJob: null,
+};
+
+function log(msg) {
+  const box = document.getElementById('logBox');
+  box.textContent += '\n' + msg;
+  box.scrollTop = box.scrollHeight;
+}
+
+function setStatus(msg) {
+  document.getElementById('statusLeft').textContent = msg;
+}
+
+/* ---------- INIT ---------- */
+async function init() {
+  const [metaRes, assetsRes] = await Promise.all([
+    fetch('/api/meta').then(r => r.json()),
+    fetch('/api/assets').then(r => r.json()),
+  ]);
+  state.meta = metaRes;
+  state.assets = assetsRes.assets || [];
+  state.propDirs = assetsRes.prop_dirs || [];
+
+  // ComfyUI LED
+  const led = document.getElementById('comfyLed');
+  const st = document.getElementById('comfyStatus');
+  if (metaRes.comfy_online) {
+    led.classList.add('on');
+    st.textContent = 'ComfyUI: ONLINE';
+  } else {
+    led.classList.remove('on');
+    st.textContent = 'ComfyUI: AUTO-START';
+  }
+
+  // Style presets
+  const fStyle = document.getElementById('fStyle');
+  fStyle.innerHTML = metaRes.styles
+    .map(s => `<option value="${s.name}">${s.name}</option>`)
+    .join('');
+
+  // Anim chips
+  const chipsEl = document.getElementById('animChips');
+  chipsEl.innerHTML = metaRes.animations.map(a => {
+    const on = state.selectedAnims.has(a) ? 'on' : '';
+    return `<button type="button" class="chip ${on}" data-anim="${a}" onclick="toggleAnimChip('${a}', this)">${a}</button>`;
+  }).join('');
+
+  // Mode buttons
+  document.querySelectorAll('#modeGrid button').forEach(btn => {
+    btn.addEventListener('click', () => setMode(btn.dataset.mode));
+  });
+
+  // Dropzone
+  const dz = document.getElementById('dropzone');
+  const fileIn = document.getElementById('fUpload');
+  dz.onclick = () => fileIn.click();
+  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
+  dz.ondragleave = () => dz.classList.remove('drag');
+  dz.ondrop = (e) => {
+    e.preventDefault();
+    dz.classList.remove('drag');
+    if (e.dataTransfer.files[0]) setUploadFile(e.dataTransfer.files[0]);
+  };
+  fileIn.onchange = () => { if (fileIn.files[0]) setUploadFile(fileIn.files[0]); };
+
+  populateSelectors();
+  renderGallery();
+  if (state.assets.length > 0) {
+    selectAsset(state.assets[0]);
+  }
+  requestAnimationFrame(animLoop);
+}
+
+function setUploadFile(file) {
+  state.uploadFile = file;
+  const img = document.getElementById('uploadPreview');
+  img.src = URL.createObjectURL(file);
+  img.classList.remove('hidden');
+  setStatus(`Loaded input image: ${file.name}`);
+}
+
+function toggleAnimChip(anim, btn) {
+  if (state.selectedAnims.has(anim)) {
+    state.selectedAnims.delete(anim);
+    btn.classList.remove('on');
+  } else {
+    state.selectedAnims.add(anim);
+    btn.classList.add('on');
+  }
+}
+
+/* ---------- TABS & MODES ---------- */
+function switchTab(tab) {
+  state.tab = tab;
+  const ws = document.getElementById('workspace');
+  ws.className = 'workspace' + (tab === 'gallery' ? ' gallery-mode' : tab === 'sandbox' ? ' sandbox-mode' : '');
+
+  document.getElementById('tabForge').classList.toggle('active', tab === 'forge');
+  document.getElementById('tabGallery').classList.toggle('active', tab === 'gallery');
+  document.getElementById('tabSandbox').classList.toggle('active', tab === 'sandbox');
+
+  document.getElementById('forgePane').classList.toggle('hidden', tab !== 'forge');
+  document.getElementById('viewportPane').classList.toggle('hidden', tab !== 'forge');
+  document.getElementById('galleryPane').classList.toggle('hidden', tab !== 'gallery');
+  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox');
+  document.getElementById('sandboxControlsPane').classList.toggle('hidden', tab !== 'sandbox');
+  document.getElementById('sandboxFramePane').classList.toggle('hidden', tab !== 'sandbox');
+
+  if (tab === 'gallery') renderGallery();
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  document.getElementById('modeBadge').textContent = mode.toUpperCase();
+  document.querySelectorAll('#modeGrid button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+
+  const isTile = mode === 'tileset';
+  const isEquip = mode === 'equip';
+  const isI2i = mode === 'img2img';
+  const is4dir = mode === 'hero_4dir';
+  const isProp = mode === 'static';
+
+  document.getElementById('promptBlock').classList.toggle('hidden', isEquip);
+  document.getElementById('promptLabel').textContent = isTile ? 'Base Ground Prompt' : 'Prompt';
+  document.getElementById('overlayBlock').classList.toggle('hidden', !isTile);
+  document.getElementById('uploadBlock').classList.toggle('hidden', !(isI2i || is4dir));
+  document.getElementById('equipBlock').classList.toggle('hidden', !isEquip);
+  document.getElementById('img2imgOpts').classList.toggle('hidden', !isI2i);
+  document.getElementById('dirOpts').classList.toggle('hidden', !is4dir);
+  document.getElementById('propOpts').classList.toggle('hidden', !isProp);
+  document.getElementById('styleRow').classList.toggle('hidden', isEquip);
+  document.getElementById('sizeOutlineRow').classList.toggle('hidden', isEquip);
+  document.getElementById('paletteRow').classList.toggle('hidden', isEquip);
+  document.getElementById('animChipsBlock').classList.toggle('hidden', !(mode === 'hero' || isI2i));
+  document.getElementById('sizeLabel').textContent = isTile ? 'Tile Size' : 'Sprite Size';
+  if (isTile) document.getElementById('fSize').value = '32';
+}
+
+/* ---------- ASSETS & GALLERY ---------- */
+async function loadAssets() {
+  const res = await fetch('/api/assets').then(r => r.json());
+  state.assets = res.assets || [];
+  state.propDirs = res.prop_dirs || [];
+  populateSelectors();
+  renderGallery();
+  setStatus(`Loaded ${state.assets.length} assets from output/`);
+}
+
+function populateSelectors() {
+  const chars = state.assets.filter(a => a.kind === 'character');
+  const props = state.assets.filter(a => a.kind === 'prop');
+  const tiles = state.assets.filter(a => a.kind === 'tileset');
+
+  const sbChar = document.getElementById('sbChar');
+  sbChar.innerHTML = chars.map(c => `<option value="${c.rel_dir}">${c.name} (${c.width}x${c.height})</option>`).join('');
+
+  const sbTile = document.getElementById('sbTileset');
+  sbTile.innerHTML = '<option value="">None (Dark Grid)</option>' +
+    tiles.map(t => `<option value="${t.rel_dir}">${t.name}</option>`).join('');
+
+  const sbProps = document.getElementById('sbProps');
+  sbProps.innerHTML = '<option value="">None</option>' +
+    state.propDirs.map(d => `<option value="${d}">${d}</option>`).join('');
+
+  const eqChar = document.getElementById('fEquipChar');
+  eqChar.innerHTML = chars.map(c => `<option value="${c.rel_dir}">${c.name}</option>`).join('');
+
+  const eqWep = document.getElementById('fEquipWeapon');
+  eqWep.innerHTML = props.map(p => `<option value="${p.rel_dir}">${p.name}</option>`).join('');
+}
+
+function setGalleryFilter(filter, btn) {
+  state.galleryFilter = filter;
+  document.querySelectorAll('.gallery-controls button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGallery();
+}
+
+function renderGallery() {
+  const q = (document.getElementById('gallerySearch').value || '').toLowerCase();
+  const grid = document.getElementById('galleryGrid');
+  const filtered = state.assets.filter(a => {
+    if (state.galleryFilter !== 'all' && a.kind !== state.galleryFilter) return false;
+    if (q && !a.name.toLowerCase().includes(q) && !a.rel_dir.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  grid.innerHTML = filtered.map(a => {
+    const sel = state.selected && state.selected.id === a.id ? 'selected' : '';
+    return `
+      <div class="asset-card ${sel}" onclick="pickFromGallery('${a.id.replace(/'/g, "\\'")}')">
+        <div class="asset-thumb"><img src="${a.preview_url}" loading="lazy" /></div>
+        <div class="asset-name" title="${a.rel_dir}">${a.name}</div>
+        <div class="asset-meta">
+          <span>${a.width}x${a.height} · ${a.frames}f</span>
+          <span class="badge">${a.kind}</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function pickFromGallery(id) {
+  const asset = state.assets.find(a => a.id === id);
+  if (!asset) return;
+  selectAsset(asset);
+  renderGallery();
+}
+
+function selectAsset(asset) {
+  state.selected = asset;
+  state.curTagIdx = 0;
+  state.curFrame = asset.tags?.[0]?.from ?? 0;
+
+  document.getElementById('vpTitle').textContent = asset.name.toUpperCase();
+  document.getElementById('vpDims').textContent = `${asset.width}x${asset.height} · ${asset.frames}F`;
+
+  const tagSel = document.getElementById('vpTagSelect');
+  tagSel.innerHTML = (asset.tags || []).map((t, i) => `<option value="${i}">${t.name} (${t.from}-${t.to})</option>`).join('');
+
+  document.getElementById('assetStats').innerHTML = `
+    <div style="color:var(--gold); font-family:var(--font-px); font-size:10px;">${asset.name}</div>
+    <div style="color:var(--text-dim); margin-top:4px;">
+      Path: <b>output/${asset.rel_dir}</b><br/>
+      Kind: <b>${asset.kind}</b> · ${asset.width}x${asset.height}px<br/>
+      Frames: <b>${asset.frames}</b> · Tags: <b>${(asset.tags || []).length}</b><br/>
+      Sockets: <b>${asset.has_sockets ? 'YES' : 'NO'}</b>
+    </div>`;
+
+  // Palette swatches
+  const swGrid = document.getElementById('swatchGrid');
+  const pals = asset.palette_hex || [];
+  swGrid.innerHTML = pals.length
+    ? pals.map(hex => `<div class="swatch" style="background:${hex};" title="${hex}" onclick="copyHex('${hex}')"></div>`).join('')
+    : '<div style="grid-column:1/-1; color:var(--text-dim); font-size:10px; padding:4px;">Palette embedded in PNG</div>';
+
+  // Load sheet image
+  const img = new Image();
+  img.onload = () => {
+    state.sheetImg = img;
+    buildTimeline();
+    renderFrame();
+  };
+  img.src = (asset.kind === 'tileset' ? asset.preview_url : asset.sheet_url) + '?t=' + Date.now();
+}
+
+function copyHex(hex) {
+  navigator.clipboard?.writeText(hex);
+  setStatus(`Copied color ${hex}`);
+}
+
+/* ---------- VIEWPORT & TIMELINE ---------- */
+function buildTimeline() {
+  const el = document.getElementById('timelineCells');
+  const a = state.selected;
+  if (!a || a.kind === 'tileset') {
+    el.innerHTML = '<span style="color:var(--text-dim); font-size:10px;">Static tileset preview</span>';
+    document.getElementById('frameCounter').textContent = 'Tileset 4x4';
+    return;
+  }
+  const tag = a.tags[state.curTagIdx] || { from: 0, to: a.frames - 1 };
+  let html = '';
+  for (let i = 0; i < a.frames; i++) {
+    const inTag = i >= tag.from && i <= tag.to ? 'in-tag' : '';
+    const cur = i === state.curFrame ? 'cur' : '';
+    html += `<div class="frame-cell ${inTag} ${cur}" onclick="jumpFrame(${i})">${i}</div>`;
+  }
+  el.innerHTML = html;
+  document.getElementById('frameCounter').textContent = `Frame ${state.curFrame} / ${a.frames - 1}`;
+}
+
+function jumpFrame(idx) {
+  state.curFrame = idx;
+  state.playing = false;
+  document.getElementById('btnPlayPause').textContent = '▶ Play';
+  buildTimeline();
+  renderFrame();
+}
+
+function selectTag() {
+  state.curTagIdx = parseInt(document.getElementById('vpTagSelect').value, 10) || 0;
+  const tag = state.selected?.tags?.[state.curTagIdx];
+  if (tag) state.curFrame = tag.from;
+  buildTimeline();
+  renderFrame();
+}
+
+function togglePlay() {
+  state.playing = !state.playing;
+  document.getElementById('btnPlayPause').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
+}
+
+function setStageBg(kind) {
+  const st = document.getElementById('canvasStage');
+  st.className = 'canvas-stage bg-' + kind;
+  ['Checker', 'Dark', 'Light'].forEach(k => {
+    document.getElementById('bg' + k).classList.toggle('active', k.toLowerCase() === kind);
+  });
+}
+
+function toggleGrid() {
+  state.showGrid = !state.showGrid;
+  document.getElementById('btnGrid').classList.toggle('active', state.showGrid);
+  renderFrame();
+}
+
+function renderFrame() {
+  const canvas = document.getElementById('previewCanvas');
+  const ctx = canvas.getContext('2d');
+  const a = state.selected;
+  const img = state.sheetImg;
+  if (!a || !img) return;
+
+  const zoom = parseInt(document.getElementById('vpZoom').value, 10) || 4;
+  if (a.kind === 'tileset') {
+    const sc = Math.max(1, Math.floor(zoom / 2));
+    canvas.width = img.width * sc;
+    canvas.height = img.height * sc;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return;
+  }
+
+  const rects = a.frame_rects || [];
+  const r = rects[state.curFrame] || { x: state.curFrame * a.width, y: 0, w: a.width, h: a.height };
+  canvas.width = r.w * zoom;
+  canvas.height = r.h * zoom;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, canvas.width, canvas.height);
+
+  if (state.showGrid && zoom >= 4) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1;
+    for (let x = zoom; x < canvas.width; x += zoom) {
+      ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, canvas.height); ctx.stroke();
+    }
+    for (let y = zoom; y < canvas.height; y += zoom) {
+      ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(canvas.width, y + 0.5); ctx.stroke();
+    }
+  }
+}
+
+function animLoop(ts) {
+  if (state.playing && state.selected && state.selected.kind !== 'tileset' && state.sheetImg) {
+    const a = state.selected;
+    const tag = a.tags?.[state.curTagIdx] || { from: 0, to: a.frames - 1 };
+    const rect = a.frame_rects?.[state.curFrame];
+    const dur = rect?.duration || 150;
+    if (ts - state.lastTick >= dur) {
+      state.lastTick = ts;
+      state.curFrame = state.curFrame >= tag.to ? tag.from : state.curFrame + 1;
+      renderFrame();
+      document.querySelectorAll('#timelineCells .frame-cell').forEach((c, idx) => {
+        c.classList.toggle('cur', idx === state.curFrame);
+      });
+      document.getElementById('frameCounter').textContent = `Frame ${state.curFrame} / ${a.frames - 1}`;
+    }
+  }
+  requestAnimationFrame(animLoop);
+}
+
+/* ---------- ACTIONS ---------- */
+async function freeVram() {
+  setStatus('Flushing ComfyUI VRAM...');
+  const res = await fetch('/api/comfy/free-vram', { method: 'POST' }).then(r => r.json());
+  log(res.ok ? '> [VRAM] ComfyUI models unloaded & CUDA cache flushed.' : '> [VRAM] ComfyUI not running.');
+  setStatus(res.ok ? 'VRAM flushed' : 'ComfyUI offline');
+}
+
+async function startGenerate() {
+  const fd = new FormData();
+  fd.append('name', document.getElementById('fName').value || 'sprite');
+  fd.append('mode', state.mode);
+  fd.append('prompt', document.getElementById('fPrompt').value || '');
+  fd.append('style', document.getElementById('fStyle').value || 'snes_topdown');
+  fd.append('size', document.getElementById('fSize').value || '64');
+  fd.append('seed', document.getElementById('fSeed').value || '42');
+  fd.append('outline', document.getElementById('fOutline').value || 'black');
+  fd.append('palette_mode', document.getElementById('fPalMode').value || 'auto');
+  fd.append('max_colors', document.getElementById('fMaxColors').value || '24');
+  fd.append('animations', Array.from(state.selectedAnims).join(','));
+  fd.append('isolate_primary', document.getElementById('fIsolatePrimary').checked ? 'true' : 'false');
+  fd.append('denoise', document.getElementById('fDenoise').value || '0.55');
+  fd.append('lock_shape', document.getElementById('fLockShape').checked ? 'true' : 'false');
+  fd.append('num_dirs', document.getElementById('fNumDirs').value || '4');
+  fd.append('use_3d', document.getElementById('fUse3d').checked ? 'true' : 'false');
+  fd.append('overlay_prompt', document.getElementById('fOverlay').value || '');
+  fd.append('tile_size', document.getElementById('fSize').value || '32');
+  fd.append('character_rel', document.getElementById('fEquipChar').value || '');
+  fd.append('weapon_rel', document.getElementById('fEquipWeapon').value || '');
+  fd.append('combat', document.getElementById('fCombat').value || 'none');
+  fd.append('weapon_scale', document.getElementById('fWeaponScale').value || '1.0');
+  if (state.uploadFile) fd.append('upload', state.uploadFile);
+
+  const btn = document.getElementById('btnGenerate');
+  btn.disabled = true;
+  document.getElementById('jobBadge').textContent = 'RUNNING';
+  setStatus('Forging asset...');
+
+  try {
+    const resp = await fetch('/api/generate', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Generation request failed');
+    state.activeJob = data.job_id;
+    pollJob(data.job_id);
+  } catch (err) {
+    log('> [ERROR] ' + err.message);
+    btn.disabled = false;
+    document.getElementById('jobBadge').textContent = 'ERROR';
+  }
+}
+
+async function pollJob(jobId) {
+  const res = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
+  const box = document.getElementById('logBox');
+  box.textContent = (res.logs || []).join('\n');
+  box.scrollTop = box.scrollHeight;
+  document.getElementById('jobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+
+  if (res.status === 'running') {
+    setTimeout(() => pollJob(jobId), 700);
+    return;
+  }
+  document.getElementById('btnGenerate').disabled = false;
+  if (res.status === 'done') {
+    setStatus(`Forged '${res.name}' in ${res.elapsed_sec}s`);
+    await loadAssets();
+    const created = state.assets.find(a => a.rel_dir === res.result_dir_rel);
+    if (created) selectAsset(created);
+  } else {
+    setStatus(`Error: ${res.error}`);
+  }
+}
+
+async function applyRerig() {
+  if (!state.selected) return;
+  const anim = document.getElementById('rerigAnim').value;
+  const fd = new FormData();
+  fd.append('rel_dir', state.selected.rel_dir);
+  fd.append('animation', anim);
+  fd.append('isolate_primary', document.getElementById('rerigIsolate').checked ? 'true' : 'false');
+  setStatus(`Applying 0-GPU '${anim}'...`);
+  const resp = await fetch('/api/rerig', { method: 'POST', body: fd });
+  const data = await resp.json();
+  if (!resp.ok) {
+    log('> [RERIG ERROR] ' + (data.detail || 'Failed'));
+    return;
+  }
+  log(`> [RERIG] Created '${data.name}' (${anim}) in output/${data.rel_dir}`);
+  await loadAssets();
+  const created = state.assets.find(a => a.rel_dir === data.rel_dir);
+  if (created) {
+    selectAsset(created);
+    if (state.tab === 'gallery') switchTab('forge');
+  }
+  setStatus(`Re-rigged '${data.name}'`);
+}
+
+async function exportAsset(engine) {
+  if (!state.selected) return;
+  const fd = new FormData();
+  fd.append('rel_dir', state.selected.rel_dir);
+  fd.append('engine', engine);
+  fd.append('ppu', document.getElementById('unityPpu').value || '32');
+  const resp = await fetch('/api/export', { method: 'POST', body: fd });
+  const data = await resp.json();
+  if (!resp.ok) {
+    log('> [EXPORT ERROR] ' + (data.detail || 'Failed'));
+    return;
+  }
+  const files = Object.entries(data.files).map(([k, v]) => `${k}: ${v}`).join('\n  ');
+  log(`> [EXPORT ${engine.toUpperCase()}]\n  ${files}`);
+  setStatus(`Exported '${state.selected.name}' for ${engine.toUpperCase()}`);
+}
+
+function sendToSandbox() {
+  if (state.selected && state.selected.kind === 'character') {
+    document.getElementById('sbChar').value = state.selected.rel_dir;
+  }
+  switchTab('sandbox');
+  launchSandbox();
+}
+
+function launchSandbox() {
+  const ch = document.getElementById('sbChar').value;
+  const ts = document.getElementById('sbTileset').value;
+  const pr = document.getElementById('sbProps').value;
+  if (!ch) return;
+  const url = `/api/sandbox?character=${encodeURIComponent(ch)}&tileset=${encodeURIComponent(ts)}&props=${encodeURIComponent(pr)}&t=${Date.now()}`;
+  document.getElementById('sandboxFrame').src = url;
+  document.getElementById('sbActiveBadge').textContent = ch.toUpperCase();
+  setStatus(`Sandbox running: ${ch}`);
+}
+
+async function openFolder() {
+  if (!state.selected) return;
+  const fd = new FormData();
+  fd.append('rel_dir', state.selected.rel_dir);
+  await fetch('/api/open-folder', { method: 'POST', body: fd });
+}
+
+init();
+</script>
+</body>
+</html>
