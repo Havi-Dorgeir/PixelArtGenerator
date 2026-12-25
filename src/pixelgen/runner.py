@@ -558,6 +558,76 @@ class PipelineRunner:
             res_prefix=res_prefix,
         )
 
+    def recolor_asset(
+        self,
+        asset_dir: Path,
+        palette_name: str,
+        *,
+        mode: str = "nearest",
+        dither: bool = False,
+        out_dir: Path | None = None,
+    ) -> dict[str, Path]:
+        """Instant 0-GPU palette swap on any exported spritesheet or tileset (preserves all tags & sockets)."""
+        import json as _json
+        from pixelgen.sanitizer.color import load_palette, recolor_image_to_palette
+        from pixelgen.sanitizer.tileset import render_tileset_demo_map
+
+        src_dir = asset_dir.resolve()
+        pal_rgb, pal_hex = load_palette(palette_name)
+        pal_slug = Path(palette_name).stem
+
+        ts_pngs = sorted(src_dir.glob("*_tileset.png")) if src_dir.is_dir() else []
+        if ts_pngs:
+            src_png = ts_pngs[0]
+            base_name = src_png.stem[:-8] if src_png.stem.endswith("_tileset") else src_png.stem
+            new_name = f"{base_name}_{pal_slug}"
+            target_dir = (out_dir or (self.config.output_dir / new_name)).resolve()
+            target_dir.mkdir(parents=True, exist_ok=True)
+
+            arr = np.asarray(Image.open(src_png).convert("RGBA"), dtype=np.uint8)
+            recolored = Image.fromarray(recolor_image_to_palette(arr, pal_rgb, mode=mode, dither=dither), mode="RGBA")
+            dst_png = target_dir / f"{new_name}_tileset.png"
+            recolored.save(dst_png, format="PNG")
+
+            src_json = src_dir / f"{base_name}_tileset.json"
+            meta = _json.loads(src_json.read_text(encoding="utf-8")) if src_json.is_file() else {"tile_size": 32}
+            meta["palette_hex"] = pal_hex
+            dst_json = target_dir / f"{new_name}_tileset.json"
+            dst_json.write_text(_json.dumps(meta, indent=2), encoding="utf-8")
+
+            tile_sz = int(meta.get("tile_size", 32))
+            prev_p = target_dir / f"{new_name}_tileset_preview_4x.png"
+            demo_p = target_dir / f"{new_name}_demo_map_3x.png"
+            recolored.resize((recolored.width * 4, recolored.height * 4), Image.Resampling.NEAREST).save(prev_p, format="PNG")
+            render_tileset_demo_map(recolored, tile_sz, scale=3).save(demo_p, format="PNG")
+            return {"sheet": dst_png, "json": dst_json, "demo": demo_p, "dir": target_dir}
+
+        sheets = sorted(src_dir.glob("*_sheet.png")) if src_dir.is_dir() else [src_dir]
+        if not sheets or not sheets[0].is_file():
+            raise FileNotFoundError(f"No *_sheet.png or *_tileset.png found in {src_dir}")
+        src_png = sheets[0]
+        base_name = src_png.stem[:-6] if src_png.stem.endswith("_sheet") else src_png.stem
+        new_name = f"{base_name}_{pal_slug}"
+        target_dir = (out_dir or (self.config.output_dir / new_name)).resolve()
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        arr = np.asarray(Image.open(src_png).convert("RGBA"), dtype=np.uint8)
+        recolored = Image.fromarray(recolor_image_to_palette(arr, pal_rgb, mode=mode, dither=dither), mode="RGBA")
+        dst_png = target_dir / f"{new_name}_sheet.png"
+        recolored.save(dst_png, format="PNG")
+
+        cand_json = src_dir / f"{base_name}.json"
+        if not cand_json.is_file():
+            jsons = [p for p in sorted(src_dir.glob("*.json")) if p.name != "manifest.json" and not p.name.endswith("_sockets.json")]
+            cand_json = jsons[0] if jsons else None
+        dst_json = target_dir / f"{new_name}.json"
+        if cand_json and cand_json.is_file():
+            dst_json.write_text(cand_json.read_text(encoding="utf-8"), encoding="utf-8")
+
+        manifest_p = target_dir / "manifest.json"
+        manifest_p.write_text(_json.dumps({"name": new_name, "palette_hex": pal_hex}, indent=2), encoding="utf-8")
+        return {"sheet": dst_png, "json": dst_json, "dir": target_dir}
+
     def _export_procedural_hero(
         self,
         raw_img: Image.Image,

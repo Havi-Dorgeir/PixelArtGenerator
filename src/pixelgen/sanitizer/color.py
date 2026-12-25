@@ -219,3 +219,50 @@ def select_asset_subpalette(
 
     top_indices = np.sort(top_indices)
     return palette_rgb[top_indices], palette_oklab[top_indices]
+
+
+def recolor_image_to_palette(
+    rgba: np.ndarray,
+    palette_rgb: np.ndarray,
+    *,
+    mode: str = "nearest",
+    dither: bool = False,
+) -> np.ndarray:
+    """Instant 0-GPU palette swap for any sanitized RGBA spritesheet or tileset.
+
+    Modes:
+      - 'nearest': Direct Oklab nearest-color snapping (preserves matching hues).
+      - 'ramp':    Oklab lightness-ramp remapping (maps sprite dark->light onto target palette
+                   dark->light; ideal for faction swaps, Game Boy / Downwell / Frost recolors).
+    """
+    if mode.lower().strip() != "ramp":
+        return quantize_to_palette(rgba, palette_rgb, dither=dither)
+
+    out = np.zeros_like(rgba, dtype=np.uint8)
+    opaque_mask = rgba[..., 3] >= 128
+    if not np.any(opaque_mask):
+        return out
+
+    pal_ok = srgb_to_oklab(palette_rgb)
+    order = np.argsort(pal_ok[:, 0])
+    sorted_pal = palette_rgb[order]
+    n_pal = len(sorted_pal)
+
+    src_ok = srgb_to_oklab(rgba[..., :3])
+    lum = src_ok[..., 0].copy()
+    if dither:
+        h, w = rgba.shape[:2]
+        bayer = np.tile(_BAYER_2X2, ((h + 1) // 2, (w + 1) // 2))[:h, :w]
+        amp = min(0.18, 0.35 / max(2, n_pal))
+        lum = np.clip(lum + bayer * amp, 0.0, 1.0)
+
+    op_lum = lum[opaque_mask]
+    lo = float(np.percentile(op_lum, 2))
+    hi = float(np.percentile(op_lum, 98))
+    span = max(1e-4, hi - lo)
+    norm = np.clip((op_lum - lo) / span, 0.0, 1.0)
+    idx = np.clip(np.round(norm * (n_pal - 1)).astype(np.int32), 0, n_pal - 1)
+
+    out[opaque_mask, :3] = sorted_pal[idx]
+    out[opaque_mask, 3] = 255
+    return out

@@ -18,6 +18,10 @@ All sprites below were generated end-to-end by `pixelgen` with **zero manual cle
 | :---: | :---: |
 | ![Viking 3-Color](docs/images/viking_downwell_3color.png) | ![Viking Animation Suite](docs/images/viking_anim_suite.png) |
 
+| Instant 0-GPU Palette Swap (`Nearest` & `Ramp` Oklab Recolor) |
+| :---: |
+| ![Palette Swap Showcase](docs/images/palette_swap_showcase.png) |
+
 ---
 
 ## Why This Exists
@@ -35,9 +39,12 @@ Most "AI pixel art" tools fail in real game engines for four reasons:
   - `strict` — locks strictly to your palette (even 2–3 colors like `downwell_3` or `gameboy_4`, with optional 2×2 Bayer dithering).
   - `expandable` — keeps your base palette and adds extra colors up to `--max-colors` *only* when an accent color exceeds `--expand-threshold` in Oklab space.
   - `auto` — builds a clean adaptive indexed palette from the sprite.
-- **0%-morphing procedural animations** — `idle`, `walk`, `hit`, `death`, 4-directional walk cycles (`walk_down`, `walk_up`, `walk_right`, `walk_left`), and 4-directional combat animations (`attack_*` / `cast_*`) generated deterministically in ~50 ms without inventing a single off-palette pixel.
-- **Modular Weapon Sockets (`pixelgen equip`)** — generate characters unarmed and weapons separately (`--archetype weapon_prop`), then snap any weapon onto detected hand sockets across all 4 directions with automatic front/back Z-order, zero-mixel integer transforms, and exported JSON socket coordinates.
-- **Playable HTML5 Sandbox (`pixelgen play`)** — bundles any exported spritesheet + JSON atlas into a zero-dependency standalone `*_sandbox.html` so you can immediately walk (`WASD`) and attack/cast (`Space` / click) in your browser.
+- **0%-morphing procedural animations** — `idle`, `walk`, `hit`, `death`, 4- and 8-directional walk cycles (`walk_down`..`walk_up_left`), 4/8-directional combat (`attack_*` / `cast_*`), and looping environment animations (`flame`, `fireflies`, `sway`, `float`, `water`) generated deterministically in ~50 ms without inventing a single off-palette pixel.
+- **Modular Weapon Sockets (`pixelgen equip`)** — generate characters unarmed and weapons separately (`--archetype weapon_prop`), then snap any weapon onto detected hand sockets across all 4 or 8 directions with automatic front/back Z-order, zero-mixel integer transforms, and exported JSON socket coordinates.
+- **Seamless 3×3 RPG Autotile Tilesets (`pixelgen tileset`)** — mathematically seamless 2×2 macro-tiles via half-offset wrap + pure-layer cross-seam inpaint, unified indexed palettes, and 8×6 demo maps.
+- **Native Game-Engine Exporters (`pixelgen export`)** — one-click export into **Unreal Engine 5 Paper2D** (`.paper2dsprites` + `import_to_ue5.py` auto-building `UPaperFlipbook` / `UPaperTileSet` with `TF_NEAREST` & `TMGS_NO_MIPMAPS`), **Godot 4** (`SpriteFrames.tres` + `TileSet.tres` with 3×3 terrain peering bits), and **Unity** (`TextureImporter` `.png.meta` with Point filter & Multiple bottom-up slices).
+- **Local Retro Web UI (`pixelgen ui`)** — zero-build FastAPI + Vanilla JS retro pixel-art studio (`Forge` / `Gallery` / `Sandbox`) featuring live integer-zoom animated viewport, clickable timeline strip, instant 0-GPU Re-Rig & Palette Swap, 8-language UI (`EN/UK/RU/ES/DE/FR/ZH/JA`), auto holiday calendar themes with per-holiday opt-out, and custom `.json` theme upload/export.
+- **Playable HTML5 Sandbox (`pixelgen play`)** — bundles any exported spritesheet + JSON atlas + tileset + Y-sorted animated props into a zero-dependency standalone `*_sandbox.html` (`WASD` + `Space` combat).
 - **Native Aseprite export** — writes indexed `.aseprite` files (index 0 = transparency) with animation tags & frame durations, plus `_sheet.png`, `.json` atlas (with `sockets`), and nearest-neighbor previews.
 
 ---
@@ -112,6 +119,14 @@ uv run pixelgen tileset "flat top-down dark blue-slate cobblestone pavement" --o
 
 # 9. Launch a standalone playable 8-dir WASD + Space/Click HTML5 sandbox on your live tileset
 uv run pixelgen play output/paladin_8dir_combat --tileset output/gothic_courtyard --open
+
+# 10. Export directly to Unreal Engine 5 (Paper2D), Godot 4 (.tres), or Unity (.png.meta)
+uv run pixelgen export output/paladin_8dir_combat --engine unreal
+uv run pixelgen export output/paladin_8dir_combat --engine godot
+uv run pixelgen export output/paladin_8dir_combat --engine unity --ppu 64
+
+# 11. Launch PixelGen Forge local retro pixel-art Web UI (http://127.0.0.1:8765)
+uv run pixelgen ui
 ```
 
 ---
@@ -119,9 +134,10 @@ uv run pixelgen play output/paladin_8dir_combat --tileset output/gothic_courtyar
 ## Current R&D Focus
 
 This project is actively developed in the open (and documented as a devlog series). Recently shipped & next up:
-- **Multi-view 3D consistency (`--use-3d --3d-mode depth|zero123`)**: Hunyuan3D-2.0 meshes + pure-Python orthographic depth rendering (`src/pixelgen/mesh3d.py`) + Cross-View Self-Attention + per-band Oklab color-locking (Head / Torso / Legs) to prevent palette drift across turnarounds.
-- **Modular Weapon Sockets & 4-Dir Combat (`pixelgen equip --combat slash|cast`)**: zero-mixel 90° weapon swings, tapered pixel crescent smears, and staff magic bursts sampled strictly from the weapon's own pixels.
-- **Next up**: seamless autotiling pixel tilesets (3×3 bitmask Wang/Blob tiles) and direct Godot / Unity importer scripts.
+- **Multi-view 3D consistency (`--use-3d --dirs 8`)**: Hunyuan3D-2.0 meshes + Front+Back orthographic color projection (`src/pixelgen/mesh3d.py`) + Cross-View Self-Attention + per-band Oklab color-locking (Head / Torso / Legs).
+- **Native Game-Engine Exporters (`pixelgen export --engine unreal|godot|unity`)**: Paper2D `.paper2dsprites` + `import_to_ue5.py`, Godot 4 `SpriteFrames`/`TileSet` `.tres`, and Unity Point-filtered `.png.meta`.
+- **PixelGen Forge Web UI (`pixelgen ui`)**: retro 3-pane studio with live animated viewport, 0-GPU Re-Rig (`flame`/`fireflies`/`sway`/`float`/`water`) & Palette Swap, 8-language i18n, and customizable holiday/JSON themes.
+- **Next up**: interactive Level Painter inside the Sandbox tab and Batch Queue manager in the Web UI.
 
 ---
 
@@ -129,19 +145,22 @@ This project is actively developed in the open (and documented as a devlog serie
 
 ```text
 PixelArtGenerator/
-├── assets/palettes/          # .hex palette definitions (vampire_32, downwell_3, gameboy_4)
+├── assets/palettes/          # .hex palette definitions (vampire_32, valhalla_*, gothic_night_16, downwell_3, gameboy_4)
 ├── docs/images/              # Curated README showcase previews
 ├── presets/styles/           # Data-driven YAML style & model presets
+├── presets/themes/           # Custom retro Web UI JSON themes (e.g. cyber_dos.json)
 ├── src/pixelgen/
 │   ├── aseprite/             # Headless Aseprite CLI wrapper + Lua packing script
-│   ├── comfy/                # ComfyUI launcher, HTTP client, workflow builders & 2D templates
-│   ├── sanitizer/            # Virtual grid detector, Oklab 3-mode palette engine, walk/combat animators, sockets
-│   ├── mesh3d.py             # Pure-Python (trimesh + NumPy) orthographic 3D contour & depth renderer
+│   ├── comfy/                # Resilient ComfyUI launcher, HTTP client (auto-retry/free_vram) & workflows
+│   ├── sanitizer/            # Virtual grid detector, Oklab palette engine & swap, walk/combat/env animators, sockets, tilesets
+│   ├── web/                  # Local PixelGen Forge Web UI (FastAPI backend + retro Vanilla JS studio)
+│   ├── exporters.py          # Native Unreal Engine 5 Paper2D, Godot 4 (.tres), and Unity (.png.meta) exporters
+│   ├── mesh3d.py             # Pure-Python (trimesh + NumPy) orthographic 3D contour & color projection renderer
 │   ├── zero123.py            # Optional local Zero123++ v1.2 multi-view synthesis bridge
-│   ├── sandbox.py            # Standalone zero-dependency HTML5 WASD + combat preview generator
-│   ├── runner.py             # Unified PipelineRunner shared by CLI and batch manifests
+│   ├── sandbox.py            # Standalone zero-dependency HTML5 WASD + combat + Y-sorted props preview generator
+│   ├── runner.py             # Unified PipelineRunner shared by CLI, Web UI, and batch manifests
 │   ├── batch.py              # YAML batch manifest loader & runner
-│   └── cli.py                # Command-line interface
+│   └── cli.py                # Thin command-line facade
 ├── tests/                    # Unit & invariant test suite (pytest)
 └── bestiary.example.yaml     # Example multi-asset batch manifest
 ```

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
 
 from pixelgen.comfy import ARCHETYPES, ComfyClient
-from pixelgen.config import PRESETS_DIR, PipelineConfig
+from pixelgen.config import PALETTES_DIR, PRESETS_DIR, PipelineConfig
 from pixelgen.models import BgRemoveMode, OutlineMode, PaletteMode, PaletteSpec
 from pixelgen.presets import list_style_presets
 from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
@@ -296,6 +296,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             "animations": AVAILABLE_ANIMATIONS,
             "outlines": [m.value for m in OutlineMode],
             "palette_modes": [m.value for m in PaletteMode],
+            "palettes": sorted(p.stem for p in PALETTES_DIR.glob("*.hex")) if PALETTES_DIR.is_dir() else [],
         }
 
     @app.post("/api/comfy/free-vram")
@@ -525,6 +526,21 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             "engine": engine,
             "files": {k: str(v) for k, v in outputs.items()},
         }
+
+    @app.post("/api/recolor")
+    def api_recolor(
+        rel_dir: str = Form(...),
+        palette: str = Form(...),
+        mode: str = Form("nearest"),
+        dither: bool = Form(False),
+    ) -> dict[str, Any]:
+        """Instant 0-GPU palette swap for any asset in output/."""
+        target_dir = _safe_under(cfg.output_dir, rel_dir)
+        if not target_dir.exists():
+            raise HTTPException(status_code=404, detail="Asset directory not found")
+        out = runner.recolor_asset(target_dir, palette, mode=mode, dither=dither)
+        new_rel = out["dir"].resolve().relative_to(cfg.output_dir.resolve()).as_posix()
+        return {"ok": True, "rel_dir": new_rel, "name": out["dir"].name}
 
     @app.get("/api/sandbox", response_class=HTMLResponse)
     def api_sandbox(

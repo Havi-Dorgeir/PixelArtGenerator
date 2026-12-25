@@ -1083,6 +1083,20 @@
         <div class="divider"></div>
 
         <div class="field">
+          <label data-i18n="lbl_recolor">Palette Swap (0 GPU)</label>
+          <select id="recolorPal"></select>
+          <div class="field-row" style="margin-top:4px;">
+            <select id="recolorMode">
+              <option value="nearest">Nearest</option>
+              <option value="ramp">Ramp</option>
+            </select>
+            <button class="px-btn sm" data-i18n="btn_recolor" onclick="applyRecolor()">Recolor</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
           <label data-i18n="lbl_engine_export">Game Engine Export</label>
           <button class="px-btn amber" style="width:100%;" onclick="exportAsset('unreal')">Unreal 5 (Paper2D)</button>
           <button class="px-btn teal" style="width:100%; margin-top:4px;" onclick="exportAsset('godot')">Godot 4 (.tres)</button>
@@ -1238,6 +1252,12 @@ async function init() {
   fStyle.innerHTML = metaRes.styles
     .map(s => `<option value="${s.name}">${s.name}</option>`)
     .join('');
+
+  // Palette swap list
+  const recPal = document.getElementById('recolorPal');
+  if (recPal && metaRes.palettes) {
+    recPal.innerHTML = metaRes.palettes.map(p => `<option value="${p}">${p}</option>`).join('');
+  }
 
   // Anim chips
   const chipsEl = document.getElementById('animChips');
@@ -1658,6 +1678,31 @@ async function applyRerig() {
   setStatus(`Re-rigged '${data.name}'`);
 }
 
+async function applyRecolor() {
+  if (!state.selected) return;
+  const pal = document.getElementById('recolorPal').value;
+  const mode = document.getElementById('recolorMode').value;
+  const fd = new FormData();
+  fd.append('rel_dir', state.selected.rel_dir);
+  fd.append('palette', pal);
+  fd.append('mode', mode);
+  setStatus(`Recoloring to '${pal}' (${mode})...`);
+  const resp = await fetch('/api/recolor', { method: 'POST', body: fd });
+  const data = await resp.json();
+  if (!resp.ok) {
+    log('> [RECOLOR ERROR] ' + (data.detail || 'Failed'));
+    return;
+  }
+  log(`> [RECOLOR] Created '${data.name}' (${pal}, ${mode}) in output/${data.rel_dir}`);
+  await loadAssets();
+  const created = state.assets.find(a => a.rel_dir === data.rel_dir);
+  if (created) {
+    selectAsset(created);
+    if (state.tab === 'gallery') switchTab('forge');
+  }
+  setStatus(`Recolored '${data.name}'`);
+}
+
 async function exportAsset(engine) {
   if (!state.selected) return;
   const fd = new FormData();
@@ -2040,6 +2085,7 @@ const I18N = {
     lbl_sb_props: 'Props Folder (Y-Sorted)', btn_launch_arena: '▶ LAUNCH ARENA',
     pane_export: 'ASSET & EXPORT', lbl_palette: 'Indexed Palette (Click Hex)',
     lbl_rerig: 'Quick Re-Rig (0 GPU)', btn_apply: 'Apply', lbl_isolate: 'Isolate Primary',
+    lbl_recolor: 'Palette Swap (0 GPU)', btn_recolor: 'Recolor',
     lbl_engine_export: 'Game Engine Export', btn_play_sandbox: '▶ Play in Sandbox',
     btn_open_folder: '📁 Open Folder', lbl_fx: 'Seasonal Pixel Effects (2x2 snow / sparks / petals)',
     lbl_custom_theme: 'Custom Theme (.json)', btn_upload_theme: '⬆ Upload .json',
@@ -2054,6 +2100,7 @@ const I18N = {
     lbl_sb_props: 'Папка пропсів (Y-Sort)', btn_launch_arena: '▶ ЗАПУСТИТИ АРЕНУ',
     pane_export: 'АСЕТ ТА ЕКСПОРТ', lbl_palette: 'Палітра (клік — Hex)',
     lbl_rerig: 'Швидка анімація (0 GPU)', btn_apply: 'Додати', lbl_isolate: 'Ізолювати головний',
+    lbl_recolor: 'Заміна палітри (0 GPU)', btn_recolor: 'Перефарбувати',
     lbl_engine_export: 'Експорт у рушій', btn_play_sandbox: '▶ Тест на арені',
     btn_open_folder: '📁 Відкрити папку', lbl_fx: 'Сезонні піксельні ефекти (сніг / іскри / пелюстки)',
     lbl_custom_theme: 'Власна тема (.json)', btn_upload_theme: '⬆ Завантажити .json',
@@ -2068,6 +2115,7 @@ const I18N = {
     lbl_sb_props: 'Папка пропсов (Y-Sort)', btn_launch_arena: '▶ ЗАПУСТИТЬ АРЕНУ',
     pane_export: 'АССЕТ И ЭКСПОРТ', lbl_palette: 'Палитра (клик — Hex)',
     lbl_rerig: 'Быстрая анимация (0 GPU)', btn_apply: 'Применить', lbl_isolate: 'Изолировать главный',
+    lbl_recolor: 'Смена палитры (0 GPU)', btn_recolor: 'Перекрасить',
     lbl_engine_export: 'Экспорт в движок', btn_play_sandbox: '▶ Тест в песочнице',
     btn_open_folder: '📁 Открыть папку', lbl_fx: 'Сезонные пиксельные эффекты (снег / искры / лепестки)',
     lbl_custom_theme: 'Своя тема (.json)', btn_upload_theme: '⬆ Загрузить .json',
@@ -2082,6 +2130,7 @@ const I18N = {
     lbl_sb_props: 'Carpeta de props', btn_launch_arena: '▶ INICIAR ARENA',
     pane_export: 'ASSET Y EXPORTAR', lbl_palette: 'Paleta (clic = Hex)',
     lbl_rerig: 'Animación rápida (0 GPU)', btn_apply: 'Aplicar', lbl_isolate: 'Aislar principal',
+    lbl_recolor: 'Cambiar paleta (0 GPU)', btn_recolor: 'Recolorear',
     lbl_engine_export: 'Exportar a motor', btn_play_sandbox: '▶ Probar en Arena',
     btn_open_folder: '📁 Abrir carpeta', lbl_fx: 'Efectos píxel de temporada',
     lbl_custom_theme: 'Tema personalizado (.json)', btn_upload_theme: '⬆ Subir .json',
@@ -2096,6 +2145,7 @@ const I18N = {
     lbl_sb_props: 'Props-Ordner', btn_launch_arena: '▶ ARENA STARTEN',
     pane_export: 'ASSET & EXPORT', lbl_palette: 'Palette (Klick = Hex)',
     lbl_rerig: 'Schnell-Animation (0 GPU)', btn_apply: 'Anwenden', lbl_isolate: 'Hauptobjekt isolieren',
+    lbl_recolor: 'Paletten-Tausch (0 GPU)', btn_recolor: 'Umfärben',
     lbl_engine_export: 'Engine-Export', btn_play_sandbox: '▶ In Sandbox testen',
     btn_open_folder: '📁 Ordner öffnen', lbl_fx: 'Saisonale Pixel-Effekte',
     lbl_custom_theme: 'Eigenes Theme (.json)', btn_upload_theme: '⬆ .json laden',
@@ -2110,6 +2160,7 @@ const I18N = {
     lbl_sb_props: 'Dossier props', btn_launch_arena: '▶ LANCER ARÈNE',
     pane_export: 'ASSET & EXPORT', lbl_palette: 'Palette (clic = Hex)',
     lbl_rerig: 'Anim rapide (0 GPU)', btn_apply: 'Appliquer', lbl_isolate: 'Isoler principal',
+    lbl_recolor: 'Changer palette (0 GPU)', btn_recolor: 'Recolorer',
     lbl_engine_export: 'Export Moteur', btn_play_sandbox: '▶ Tester en Arène',
     btn_open_folder: '📁 Ouvrir dossier', lbl_fx: 'Effets pixel saisonniers',
     lbl_custom_theme: 'Thème perso (.json)', btn_upload_theme: '⬆ Importer .json',
@@ -2124,6 +2175,7 @@ const I18N = {
     lbl_sb_props: '道具文件夹', btn_launch_arena: '▶ 启动沙盒',
     pane_export: '资源与导出', lbl_palette: '调色板 (点击复制)',
     lbl_rerig: '快速动画 (0 GPU)', btn_apply: '应用', lbl_isolate: '仅保留主体',
+    lbl_recolor: '一键换色 (0 GPU)', btn_recolor: '换色',
     lbl_engine_export: '导出到游戏引擎', btn_play_sandbox: '▶ 在沙盒中试玩',
     btn_open_folder: '📁 打开文件夹', lbl_fx: '节日像素粒子特效',
     lbl_custom_theme: '自定义主题 (.json)', btn_upload_theme: '⬆ 上传 .json',
@@ -2138,6 +2190,7 @@ const I18N = {
     lbl_sb_props: '小物フォルダ', btn_launch_arena: '▶ アリーナ起動',
     pane_export: '詳細とエクスポート', lbl_palette: 'パレット (クリックでコピー)',
     lbl_rerig: '簡易アニメ (0 GPU)', btn_apply: '適用', lbl_isolate: '主オブジェクト抽出',
+    lbl_recolor: 'パレット変更 (0 GPU)', btn_recolor: '色替え',
     lbl_engine_export: 'エンジン出力', btn_play_sandbox: '▶ サンドボックスで再生',
     btn_open_folder: '📁 フォルダを開く', lbl_fx: '季節のピクセル演出',
     lbl_custom_theme: 'カスタムテーマ (.json)', btn_upload_theme: '⬆ .json読込',

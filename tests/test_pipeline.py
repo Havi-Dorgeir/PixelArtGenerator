@@ -1133,3 +1133,15 @@ def test_web_ui_fastapi_endpoints_and_path_traversal_guard(tmp_path: Path) -> No
         files={"file": ("bad.json", json.dumps({"id": "bad", "vars": {"--bg-desktop": "javascript:alert(1)"}}).encode(), "application/json")},
     )
     assert r_invalid_theme.status_code == 400
+
+    # 0-GPU Palette Swap via Web API (ramp mode onto gameboy_4)
+    r_rec = client.post(
+        "/api/recolor",
+        data={"rel_dir": "hero_demo", "palette": "gameboy_4", "mode": "ramp"},
+    )
+    assert r_rec.status_code == 200 and r_rec.json()["ok"] is True
+    rec_sheet = out_dir / "hero_demo_gameboy_4" / "hero_demo_gameboy_4_sheet.png"
+    assert rec_sheet.is_file()
+    rec_arr = np.asarray(Image.open(rec_sheet).convert("RGBA"))
+    assert set(np.unique(rec_arr[..., 3]).tolist()) <= {0, 255}
+    assert len(np.unique(rec_arr[rec_arr[..., 3] == 255, :3], axis=0)) <= 4
