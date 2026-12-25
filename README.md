@@ -22,6 +22,10 @@ All sprites below were generated end-to-end by `pixelgen` with **zero manual cle
 | :---: |
 | ![Palette Swap Showcase](docs/images/palette_swap_showcase.png) |
 
+| 0-GPU 2D Normal Map & Dynamic Torchlight (UE5 / Godot 4 / Unity Ready) |
+| :---: |
+| ![2D Normal Map Showcase](docs/images/normal_map_lighting_showcase.png) |
+
 ---
 
 ## Why This Exists
@@ -43,8 +47,9 @@ Most "AI pixel art" tools fail in real game engines for four reasons:
 - **Modular Weapon Sockets (`pixelgen equip`)** — generate characters unarmed and weapons separately (`--archetype weapon_prop`), then snap any weapon onto detected hand sockets across all 4 or 8 directions with automatic front/back Z-order, zero-mixel integer transforms, and exported JSON socket coordinates.
 - **Seamless 3×3 RPG Autotile Tilesets (`pixelgen tileset`)** — mathematically seamless 2×2 macro-tiles via half-offset wrap + pure-layer cross-seam inpaint, unified indexed palettes, and 8×6 demo maps.
 - **Native Game-Engine Exporters (`pixelgen export`)** — one-click export into **Unreal Engine 5 Paper2D** (`.paper2dsprites` + `import_to_ue5.py` auto-building `UPaperFlipbook` / `UPaperTileSet` with `TF_NEAREST` & `TMGS_NO_MIPMAPS`), **Godot 4** (`SpriteFrames.tres` + `TileSet.tres` with 3×3 terrain peering bits), and **Unity** (`TextureImporter` `.png.meta` with Point filter & Multiple bottom-up slices).
-- **Local Retro Web UI (`pixelgen ui`)** — zero-build FastAPI + Vanilla JS retro pixel-art studio (`Forge` / `Gallery` / `Sandbox`) featuring live integer-zoom animated viewport, clickable timeline strip, instant 0-GPU Re-Rig & Palette Swap, 8-language UI (`EN/UK/RU/ES/DE/FR/ZH/JA`), auto holiday calendar themes with per-holiday opt-out, and custom `.json` theme upload/export.
-- **Playable HTML5 Sandbox (`pixelgen play`)** — bundles any exported spritesheet + JSON atlas + tileset + Y-sorted animated props into a zero-dependency standalone `*_sandbox.html` (`WASD` + `Space` combat).
+- **Local Retro Web UI (`pixelgen ui` or `Start_PixelGen_Forge.bat`)** — zero-build FastAPI + Vanilla JS retro pixel-art studio (`Forge` / `Gallery` / `Batch` / `Sandbox`) featuring live integer-zoom animated viewport, clickable timeline strip, **`Compare`** (`Raw` vs `Sanitized`), **`💡 Light`** dynamic 2D normal-map torchlight preview, **`✏ Fix`** 1px palette-locked pixel editor, instant 0-GPU Re-Rig (`flame`/`fireflies`/`sway`/`float`/`water`/`bounce`/`pulse`) & Palette Swap, Gallery Pro (`ZIP`/`Rename`/`Delete`), 8-language UI (`EN/UK/RU/ES/DE/FR/ZH/JA`), auto holiday calendar themes with per-holiday opt-out, and custom `.json` theme upload/export.
+- **Interactive Level Painter & Playable HTML5 Sandbox (`pixelgen play`)** — paint 3×3 autotiles live (`Edit Map (E)`), place/remove Y-sorted animated props, export to **Tiled (`.tmj`)**, and immediately playtest with `WASD` + `Space` combat.
+- **0-GPU 2D Normal Map Generator (`src/pixelgen/sanitizer/normals.py`)** — synthesizes tangent-space pixel-art normal maps (`*_normal.png`) from alpha-distance bevels + Oklab Sobel micro-relief, auto-imported by UE5 (`TC_NORMALMAP`), Godot 4, and Unity exporters.
 - **Native Aseprite export** — writes indexed `.aseprite` files (index 0 = transparency) with animation tags & frame durations, plus `_sheet.png`, `.json` atlas (with `sockets`), and nearest-neighbor previews.
 
 ---

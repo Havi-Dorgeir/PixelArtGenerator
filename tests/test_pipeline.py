@@ -1145,3 +1145,138 @@ def test_web_ui_fastapi_endpoints_and_path_traversal_guard(tmp_path: Path) -> No
     rec_arr = np.asarray(Image.open(rec_sheet).convert("RGBA"))
     assert set(np.unique(rec_arr[..., 3]).tolist()) <= {0, 255}
     assert len(np.unique(rec_arr[rec_arr[..., 3] == 255, :3], axis=0)) <= 4
+
+
+def test_2d_normal_map_bounce_pulse_and_companion_normal_export(tmp_path: Path) -> None:
+    import json
+    from pixelgen.exporters import export_for_engine
+    from pixelgen.sanitizer import (
+        build_animation_suite,
+        generate_normal_map_for_image,
+        generate_pixel_normal_map,
+    )
+
+    # 1. Normal map invariants: binary alpha preserved, flat interior == (128,128,255), bevel edges vary
+    spr = np.zeros((32, 32, 4), dtype=np.uint8)
+    spr[6:26, 6:26] = (90, 140, 210, 255)
+    norm = generate_pixel_normal_map(spr, strength=1.6, bevel_radius=4.0)
+    assert norm.shape == (32, 32, 4)
+    assert np.array_equal(norm[..., 3], spr[..., 3])
+    assert tuple(int(v) for v in norm[16, 16, :3]) == (128, 128, 255)
+    assert int(norm[16, 7, 0]) < 120 and int(norm[16, 24, 0]) > 135
+
+    # 2. bounce & pulse preserve binary alpha and strict on-sprite palette
+    pil_spr = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(pil_spr)
+    d.rectangle([10, 10, 22, 26], fill=(60, 150, 220, 255))
+    d.rectangle([12, 12, 20, 22], fill=(125, 198, 242, 255))
+    d.rectangle([14, 14, 18, 18], fill=(210, 245, 255, 255))
+    allowed = {(60, 150, 220), (125, 198, 242), (210, 245, 255)}
+
+    for anim_name in ("bounce", "pulse"):
+        frames, tags = build_animation_suite(pil_spr, [anim_name])
+        assert len(frames) == 6 and tags[0].name == anim_name
+        uniq = set()
+        for f in frames:
+            arr = np.asarray(f)
+            assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+            for rgb in np.unique(arr[arr[..., 3] == 255, :3], axis=0):
+                assert tuple(int(v) for v in rgb) in allowed
+            uniq.add(arr.tobytes())
+        assert len(uniq) >= 3
+
+    # 3. Companion *_normal.png is auto-copied by UE5, Godot 4, and Unity exporters
+    cdir = tmp_path / "slime"
+    cdir.mkdir()
+    pil_spr.save(cdir / "slime_sheet.png")
+    generate_normal_map_for_image(pil_spr).save(cdir / "slime_normal.png")
+    for eng in ("unreal", "godot", "unity"):
+        out = export_for_engine(cdir, eng)
+        assert "normal_map" in out and out["normal_map"].is_file()
+        if eng == "unreal":
+            assert "TC_NORMALMAP" in out["ue5_script"].read_text(encoding="utf-8")
+
+
+def test_sandbox_level_painter_and_tiled_tmj_export(tmp_path: Path) -> None:
+    from pixelgen.sandbox import build_playable_sandbox_html
+
+    cdir = tmp_path / "hero"
+    cdir.mkdir()
+    Image.new("RGBA", (64 * 4, 64), (80, 120, 200, 255)).save(cdir / "hero_sheet.png")
+    tdir = tmp_path / "ts"
+    tdir.mkdir()
+    Image.new("RGBA", (128, 128), (60, 100, 60, 255)).save(tdir / "ts_tileset.png")
+
+    html_p = build_playable_sandbox_html(cdir, tileset_dir=tdir)
+    txt = html_p.read_text(encoding="utf-8")
+    assert "Edit Map (E)" in txt
+    assert "computeAutotileCell" in txt
+    assert "exportTiledMap" in txt and "pixelgen_level.tmj" in txt
+
+
+def test_web_ui_v1_gallery_pro_batch_normals_and_pixel_fix(tmp_path: Path) -> None:
+    import io
+    import json
+    import zipfile
+    from fastapi.testclient import TestClient
+    from pixelgen.config import PipelineConfig
+    from pixelgen.web import create_app
+
+    out_dir = tmp_path / "output"
+    cdir = out_dir / "knight_v1"
+    cdir.mkdir(parents=True)
+    sheet = Image.new("RGBA", (32 * 2, 32), (0, 0, 0, 0))
+    ImageDraw.Draw(sheet).rectangle([6, 6, 25, 25], fill=(90, 140, 220, 255))
+    ImageDraw.Draw(sheet).rectangle([38, 6, 57, 25], fill=(90, 140, 220, 255))
+    sheet.save(cdir / "knight_v1_sheet.png")
+    (cdir / "knight_v1.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"filename": "0", "frame": {"x": 0, "y": 0, "w": 32, "h": 32}, "duration": 150},
+                    {"filename": "1", "frame": {"x": 32, "y": 0, "w": 32, "h": 32}, "duration": 150},
+                ],
+                "meta": {"frameTags": [{"name": "idle", "from": 0, "to": 1}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    client = TestClient(create_app(PipelineConfig(output_dir=out_dir)))
+
+    # 1. Normal map generation
+    r_norm = client.post("/api/normal-map", data={"rel_dir": "knight_v1"})
+    assert r_norm.status_code == 200 and r_norm.json()["ok"] is True
+    assert (cdir / "knight_v1_normal.png").is_file()
+
+    # 2. Quick Pixel Fix save-frame (verify pixel paint AND transparent erasure persist!)
+    edited = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    edited.putpixel((10, 10), (255, 200, 40, 255))  # painted gold pixel
+    buf = io.BytesIO()
+    edited.save(buf, format="PNG")
+    r_save = client.post(
+        "/api/assets/save-frame",
+        data={"rel_dir": "knight_v1", "frame_index": "0"},
+        files={"file": ("frame0.png", buf.getvalue(), "image/png")},
+    )
+    assert r_save.status_code == 200 and r_save.json()["ok"] is True
+    updated = Image.open(cdir / "knight_v1_sheet.png").convert("RGBA")
+    assert updated.getpixel((10, 10)) == (255, 200, 40, 255)
+    assert updated.getpixel((15, 15))[3] == 0, "Erased transparent pixel must stay transparent"
+
+    # 3. ZIP download
+    r_zip = client.get("/api/assets/knight_v1/download-zip")
+    assert r_zip.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(r_zip.content)) as zf:
+        names = set(zf.namelist())
+        assert "knight_v1_sheet.png" in names and "knight_v1_normal.png" in names
+
+    # 4. Manifests list
+    r_man = client.get("/api/manifests")
+    assert r_man.status_code == 200 and isinstance(r_man.json()["manifests"], list)
+
+    # 5. Rename + Delete
+    r_ren = client.post("/api/assets/rename", data={"rel_dir": "knight_v1", "new_name": "knight_renamed"})
+    assert r_ren.status_code == 200 and (out_dir / "knight_renamed" / "knight_renamed_sheet.png").is_file()
+    r_del = client.delete("/api/assets", params={"rel_dir": "knight_renamed"})
+    assert r_del.status_code == 200 and not (out_dir / "knight_renamed").exists()
