@@ -19,11 +19,17 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+import numpy as np
 from PIL import Image
 
 from pixelgen.aseprite import export_to_aseprite
 from pixelgen.batch import run_batch
-from pixelgen.comfy import ARCHETYPES, ComfyClient
+from pixelgen.comfy import (
+    ARCHETYPES,
+    ComfyClient,
+    build_sdxl_sideview_hero_workflow,
+    ensure_comfy_running,
+)
 from pixelgen.config import PALETTES_DIR, PRESETS_DIR, PROJECT_ROOT, PipelineConfig
 from pixelgen.models import (
     AnimationTag,
@@ -31,20 +37,25 @@ from pixelgen.models import (
     OutlineMode,
     PaletteMode,
     PaletteSpec,
+    PivotMode,
     SanitizerConfig,
     SpriteSpec,
 )
-from pixelgen.presets import list_style_presets
+from pixelgen.presets import list_style_presets, load_style_preset
 from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
 from pixelgen.sandbox import build_playable_sandbox_html
 from pixelgen.sanitizer import (
+    SIDESCROLLER_ANIMS,
     VFX_PRESETS,
+    build_sidescroller_suite,
     export_animated_gif,
     generate_normal_map_for_image,
     generate_parallax_layers,
     generate_vfx_frames,
     pack_master_atlas,
+    sanitize_frames,
 )
+from pixelgen.sidescroller_sandbox import build_platformer_sandbox_html
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 AVAILABLE_ANIMATIONS = [
@@ -336,6 +347,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
                 for a in ARCHETYPES.values()
             ],
             "animations": AVAILABLE_ANIMATIONS,
+            "sidescroller_animations": list(SIDESCROLLER_ANIMS),
             "vfx_presets": list(VFX_PRESETS),
             "outlines": [m.value for m in OutlineMode],
             "palette_modes": [m.value for m in PaletteMode],
@@ -359,7 +371,19 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
                 if a["kind"] == "prop" and "/" in a["rel_dir"]
             }
         )
-        return {"assets": assets, "prop_dirs": prop_dirs}
+        # Scan parallax folders containing layer_0_sky.png (skipping engine export copies)
+        parallax_dirs = (
+            sorted(
+                {
+                    p.parent.relative_to(cfg.output_dir).as_posix()
+                    for p in cfg.output_dir.rglob("layer_0_sky.png")
+                    if p.parent.name not in ("godot", "unity", "unreal")
+                }
+            )
+            if cfg.output_dir.is_dir()
+            else []
+        )
+        return {"assets": assets, "prop_dirs": prop_dirs, "parallax_dirs": parallax_dirs}
 
     @app.get("/api/files/{rel_dir:path}/{filename}")
     def api_serve_file(rel_dir: str, filename: str) -> FileResponse:
@@ -485,6 +509,152 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
         threading.Thread(target=_worker, daemon=True).start()
         return {"job_id": job_id, "name": clean_name}
 
+    @app.post("/api/sidescroller")
+    async def api_sidescroller(
+        name: str = Form(...),
+        prompt: str = Form(""),
+        style: str = Form("sidescroller_gothic"),
+        size: int = Form(64),
+        seed: int = Form(42),
+        outline: str = Form("black"),
+        palette_mode: str = Form("auto"),
+        max_colors: int = Form(24),
+        animations: str = Form("idle,run,jump,fall,crouch,attack,hit,death"),
+        upload: UploadFile | None = File(default=None),
+    ) -> dict[str, Any]:
+        clean_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", name.strip()).strip("_") or f"sidescroller_{int(time.time())}"
+        clamped_size = max(16, min(256, size))
+        anim_list = [a.strip().lower() for a in animations.split(",") if a.strip()] or list(SIDESCROLLER_ANIMS)
+
+        uploads_dir = cfg.output_dir / "_ui_uploads"
+        uploaded_path: Path | None = None
+        if upload is not None and upload.filename:
+            uploads_dir.mkdir(parents=True, exist_ok=True)
+            ext = Path(upload.filename).suffix or ".png"
+            uploaded_path = uploads_dir / f"{clean_name}_{uuid.uuid4().hex[:6]}{ext}"
+            uploaded_path.write_bytes(await upload.read())
+
+        outline_mode = OutlineMode(outline) if outline else OutlineMode.BLACK
+        pm = PaletteMode(palette_mode) if palette_mode else PaletteMode.AUTO
+
+        job_id = uuid.uuid4().hex[:10]
+        state = _JobState(job_id=job_id, name=clean_name, mode="sidescroller")
+        with jobs_lock:
+            jobs[job_id] = state
+
+        def _side_worker() -> None:
+            cap = _LineCapture(state.logs, jobs_lock)
+            try:
+                with jobs_lock:
+                    src_label = "local PNG (0-GPU)" if uploaded_path else f"ComfyUI (style={style}, seed={seed})"
+                    state.logs.append(f"[SIDESCROLLER] Starting '{clean_name}' via {src_label}...")
+
+                with contextlib.redirect_stdout(cap), contextlib.redirect_stderr(cap):
+                    target_dir = (cfg.output_dir / clean_name).resolve()
+                    target_dir.mkdir(parents=True, exist_ok=True)
+
+                    style_preset = None
+                    try:
+                        style_preset = load_style_preset(style)
+                    except FileNotFoundError:
+                        style_preset = None
+
+                    eff_pm = pm
+                    base_pal = style_preset.default_palette.base if style_preset else None
+                    if eff_pm in (PaletteMode.STRICT, PaletteMode.EXPANDABLE) and not base_pal:
+                        eff_pm = PaletteMode.AUTO
+                    pal_spec = PaletteSpec(
+                        mode=eff_pm,
+                        base=base_pal if eff_pm in (PaletteMode.STRICT, PaletteMode.EXPANDABLE) else None,
+                        max_colors=max(2, min(256, max_colors)),
+                    )
+
+                    if uploaded_path is not None:
+                        print(f"Loading local side-view sprite: {uploaded_path.name}")
+                        with Image.open(uploaded_path) as im:
+                            raw_img = im.convert("RGBA")
+                        raw_arr = np.asarray(raw_img, dtype=np.uint8)
+                        transparent_ratio = float(np.mean(raw_arr[..., 3] < 128))
+                        bg_mode = BgRemoveMode.NONE if transparent_ratio > 0.05 else BgRemoveMode.REMBG
+                    else:
+                        print(f"Building SDXL side-view hero workflow (style={style}, seed={seed})...")
+                        wf = build_sdxl_sideview_hero_workflow(
+                            prompt=prompt.strip() or clean_name,
+                            style_preset=style_preset,
+                            style_name=style,
+                            seed=seed,
+                            filename_prefix=f"pixelgen_{clean_name}",
+                        )
+                        with ensure_comfy_running(cfg, auto_start=True) as client:
+                            raw_img = client.run_workflow(wf)[0].convert("RGBA")
+                        raw_arr = np.asarray(raw_img, dtype=np.uint8)
+                        bg_mode = BgRemoveMode.REMBG
+
+                    raw_img.save(target_dir / f"{clean_name}_raw.png", format="PNG")
+
+                    print(f"Sanitizing side-view hero to {clamped_size}x{clamped_size} (outline={outline_mode.value})...")
+                    san_cfg = SanitizerConfig(
+                        target_width=clamped_size,
+                        target_height=clamped_size,
+                        palette=pal_spec,
+                        bg_mode=bg_mode,
+                        outline=outline_mode,
+                        pivot=PivotMode.BOTTOM_CENTER,
+                    )
+                    clean_frames, pal_hex = sanitize_frames([raw_arr], san_cfg)
+                    base_sprite = clean_frames[0]
+                    pal_rgb = (
+                        np.array(
+                            [[int(h.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)] for h in pal_hex],
+                            dtype=np.uint8,
+                        )
+                        if pal_hex
+                        else None
+                    )
+
+                    print(f"Rigging platformer suite: {', '.join(anim_list)}...")
+                    suite_frames, tags = build_sidescroller_suite(
+                        base_sprite,
+                        animations=anim_list,
+                        palette_rgb=pal_rgb,
+                    )
+
+                    grid_cols = min(8, max(1, len(suite_frames)))
+                    grid_rows = max(1, (len(suite_frames) + grid_cols - 1) // grid_cols)
+                    spec = SpriteSpec(
+                        name=clean_name,
+                        frame_count=len(suite_frames),
+                        grid_cols=grid_cols,
+                        grid_rows=grid_rows,
+                        animations=tags,
+                        sanitizer=san_cfg,
+                    )
+                    res = export_to_aseprite(
+                        suite_frames,
+                        pal_hex,
+                        spec,
+                        cfg,
+                        out_dir=target_dir,
+                    )
+
+                cap.flush()
+                rel = res.sheet_png_path.parent.resolve().relative_to(cfg.output_dir.resolve()).as_posix()
+                with jobs_lock:
+                    state.result_dir_rel = rel
+                    state.status = "done"
+                    state.finished_at = time.time()
+                    state.logs.append(f"[DONE] Exported {len(suite_frames)} frames ({len(tags)} tags) to output/{rel}")
+            except Exception as exc:
+                cap.flush()
+                with jobs_lock:
+                    state.status = "error"
+                    state.error = f"{type(exc).__name__}: {exc}"
+                    state.finished_at = time.time()
+                    state.logs.append(f"[ERROR] {state.error}")
+
+        threading.Thread(target=_side_worker, daemon=True).start()
+        return {"job_id": job_id, "name": clean_name}
+
     @app.get("/api/jobs/{job_id}")
     def api_job_status(job_id: str) -> dict[str, Any]:
         with jobs_lock:
@@ -599,6 +769,20 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
 
         tmp_html = cfg.output_dir / "_ui_sandbox_preview.html"
         build_playable_sandbox_html(char_dir, out_html=tmp_html, tileset_dir=ts_dir, props_dir=pr_dir)
+        return HTMLResponse(tmp_html.read_text(encoding="utf-8"))
+
+    @app.get("/api/platformer-sandbox", response_class=HTMLResponse)
+    def api_platformer_sandbox(
+        character: str = Query(...),
+        parallax: str = Query(""),
+    ) -> HTMLResponse:
+        char_dir = _safe_under(cfg.output_dir, character)
+        if not char_dir.exists():
+            raise HTTPException(status_code=404, detail="Character not found")
+        par_dir = _safe_under(cfg.output_dir, parallax) if parallax.strip() else None
+
+        tmp_html = cfg.output_dir / "_ui_platformer_sandbox.html"
+        build_platformer_sandbox_html(char_dir, out_html=tmp_html, parallax_dir=par_dir)
         return HTMLResponse(tmp_html.read_text(encoding="utf-8"))
 
     @app.post("/api/open-folder")

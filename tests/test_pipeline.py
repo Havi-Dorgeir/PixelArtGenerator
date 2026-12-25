@@ -1383,3 +1383,91 @@ def test_web_ui_v2_vfx_parallax_gif_and_pack_atlas(tmp_path: Path) -> None:
 
     r_pack = client.post("/api/pack-atlas", data={"rel_dirs": "fx_boom", "name": "vfx_master"})
     assert r_pack.status_code == 200 and (out_dir / "vfx_master" / "vfx_master.png").is_file()
+
+
+def test_sidescroller_2d_kinematics_runner_and_platformer_sandbox(tmp_path: Path) -> None:
+    from pixelgen.comfy import build_sdxl_sideview_hero_workflow
+    from pixelgen.config import PipelineConfig
+    from pixelgen.models import BgRemoveMode
+    from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
+    from pixelgen.sanitizer import SIDESCROLLER_ANIMS, build_sidescroller_suite
+    from pixelgen.sidescroller_sandbox import build_platformer_sandbox_html
+
+    # 1. Dedicated side-profile SDXL workflow prompt
+    wf = build_sdxl_sideview_hero_workflow("gothic vampire hunter")
+    assert "SIDE PROFILE facing RIGHT" in wf["3"]["inputs"]["text"]
+
+    # 2. All 8 platformer animations (27 frames) preserve binary alpha & strict palette
+    hero = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    d = ImageDraw.Draw(hero)
+    d.rectangle([18, 8, 30, 34], fill=(120, 40, 50, 255))
+    d.rectangle([20, 34, 24, 45], fill=(60, 55, 65, 255))
+    d.rectangle([25, 34, 29, 45], fill=(60, 55, 65, 255))
+    d.rectangle([22, 12, 28, 18], fill=(235, 210, 190, 255))
+    allowed = {(120, 40, 50), (60, 55, 65), (235, 210, 190)}
+
+    frames, tags = build_sidescroller_suite(hero, list(SIDESCROLLER_ANIMS))
+    assert len(frames) == 27
+    assert [t.name for t in tags] == list(SIDESCROLLER_ANIMS)
+    for f in frames:
+        arr = np.asarray(f)
+        assert set(np.unique(arr[..., 3]).tolist()) <= {0, 255}
+        for rgb in np.unique(arr[arr[..., 3] == 255, :3], axis=0):
+            assert tuple(int(v) for v in rgb) in allowed
+
+    # 3. PipelineRunner offline SIDESCROLLER mode (0 GPU) + Platformer Sandbox HTML
+    src_p = tmp_path / "hunter.png"
+    hero.save(src_p)
+    runner = PipelineRunner(PipelineConfig(output_dir=tmp_path / "out"))
+    res = runner.run(
+        AssetRecipe(
+            name="hunter_2d",
+            mode=RecipeMode.SIDESCROLLER,
+            input_path=src_p,
+            size=48,
+            animations=list(SIDESCROLLER_ANIMS),
+            bg_mode=BgRemoveMode.NONE,
+        )
+    )
+    assert res.sheet_png_path.is_file() and res.atlas_json_path.is_file()
+
+    sb_html = build_platformer_sandbox_html(res.sheet_png_path.parent)
+    assert sb_html.is_file()
+    txt = sb_html.read_text(encoding="utf-8")
+    assert "data:image/png;base64," in txt and "scale(-1, 1)" in txt and "crouch" in txt
+
+
+def test_web_ui_sidescroller_and_platformer_sandbox_endpoints(tmp_path: Path) -> None:
+    import io
+    import time
+    from fastapi.testclient import TestClient
+    from pixelgen.config import PipelineConfig
+    from pixelgen.web import create_app
+
+    out_dir = tmp_path / "output"
+    client = TestClient(create_app(PipelineConfig(output_dir=out_dir)))
+
+    r_meta = client.get("/api/meta")
+    assert r_meta.status_code == 200 and "jump" in r_meta.json()["sidescroller_animations"]
+
+    hero = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    ImageDraw.Draw(hero).rectangle([16, 8, 32, 44], fill=(110, 60, 160, 255))
+    buf = io.BytesIO()
+    hero.save(buf, format="PNG")
+
+    r_side = client.post(
+        "/api/sidescroller",
+        data={"name": "side_test", "size": "48", "animations": "idle,run,jump,attack"},
+        files={"upload": ("hero.png", buf.getvalue(), "image/png")},
+    )
+    assert r_side.status_code == 200
+    jid = r_side.json()["job_id"]
+    for _ in range(40):
+        st = client.get(f"/api/jobs/{jid}").json()
+        if st["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert st["status"] == "done", f"Sidescroller job failed: {st}"
+
+    r_sb = client.get("/api/platformer-sandbox", params={"character": "side_test"})
+    assert r_sb.status_code == 200 and "data:image/png;base64," in r_sb.text

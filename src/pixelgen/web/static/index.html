@@ -414,6 +414,10 @@
     grid-template-columns: 350px 1fr;
   }
 
+  .workspace.side-mode {
+    grid-template-columns: 350px 1fr;
+  }
+
   .pane {
     display: flex;
     flex-direction: column;
@@ -745,9 +749,11 @@
   }
 
   /* Sandbox Frame */
-  #sandboxFrame {
+  #sandboxFrame, #sideSandboxFrame {
     width: 100%;
     height: 100%;
+    flex: 1;
+    min-height: 0;
     border: none;
     background: #121016;
   }
@@ -790,6 +796,7 @@
     </div>
     <nav class="nav-tabs">
       <button class="px-btn active" id="tabForge" data-i18n="tab_forge" onclick="switchTab('forge')">Forge</button>
+      <button class="px-btn" id="tabSide" data-i18n="tab_side" onclick="switchTab('side')">Side-View 2D</button>
       <button class="px-btn" id="tabGallery" data-i18n="tab_gallery" onclick="switchTab('gallery')">Gallery</button>
       <button class="px-btn" id="tabVfx" data-i18n="tab_vfx" onclick="switchTab('vfx')">VFX &amp; BG</button>
       <button class="px-btn" id="tabBatch" data-i18n="tab_batch" onclick="switchTab('batch')">Batch</button>
@@ -967,6 +974,109 @@
           ⚡ FORGE ASSET
         </button>
       </div>
+    </section>
+
+    <!-- SIDE-VIEW 2D LEFT PANE (shown in Side-View 2D tab) -->
+    <section class="pane bevel-out hidden" id="sidePane">
+      <div class="pane-title">
+        <span data-i18n="pane_side_studio">2D SIDE-VIEW / PLATFORMER STUDIO</span>
+        <span id="sideJobBadge" class="badge">READY</span>
+      </div>
+      <div class="pane-body">
+        <div class="field">
+          <label>Asset Name</label>
+          <input type="text" id="sideName" value="gothic_hunter_2d" placeholder="gothic_hunter_2d" />
+        </div>
+
+        <div class="field">
+          <label>Prompt</label>
+          <textarea id="sidePrompt" placeholder="e.g. gothic vampire hunter with long coat and sword">gothic vampire hunter with long coat and sword</textarea>
+        </div>
+
+        <div class="field">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label>Optional PNG Upload (0-GPU Rig)</label>
+            <button type="button" class="px-btn sm hidden" id="btnClearSideUpload" onclick="clearSideUpload()">✕ Clear</button>
+          </div>
+          <div class="dropzone" id="sideDropzone">
+            <div>Drop side-view PNG here (0-GPU) or leave empty for SDXL</div>
+            <input type="file" id="sideUpload" accept="image/*" class="hidden" />
+            <img id="sideUploadPreview" class="hidden" />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label>Style Preset</label>
+            <select id="sideStyle"></select>
+          </div>
+          <div class="field">
+            <label>Seed</label>
+            <input type="number" id="sideSeed" value="42" />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label>Sprite Size</label>
+            <select id="sideSize">
+              <option value="32">32 x 32</option>
+              <option value="48">48 x 48</option>
+              <option value="64" selected>64 x 64</option>
+              <option value="96">96 x 96</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Outline</label>
+            <select id="sideOutline">
+              <option value="black" selected>black</option>
+              <option value="smart">smart</option>
+              <option value="sel_out">sel_out</option>
+              <option value="none">none</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label>Palette Mode</label>
+            <select id="sidePalMode">
+              <option value="auto" selected>auto</option>
+              <option value="strict">strict</option>
+              <option value="expandable">expandable</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Max Colors</label>
+            <input type="number" id="sideMaxColors" value="24" min="2" max="128" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Platformer Animations (8 States)</label>
+          <div class="chip-grid" id="sideAnimChips"></div>
+        </div>
+
+        <button class="px-btn amber" id="btnForgeSide" data-i18n="btn_forge_side" style="width:100%; padding:10px; margin-top:4px;" onclick="startSideForge()">
+          ⚡ FORGE 2D SIDE-VIEW
+        </button>
+
+        <div class="log-box bevel-in" id="sideLogBox" style="height:104px; margin-top:2px;">&gt; Side-View 2D Studio ready. Forge via SDXL or drop a local PNG for instant 0-GPU platformer rigging.</div>
+      </div>
+    </section>
+
+    <!-- SIDE-VIEW 2D RIGHT PANE: PLATFORMER PHYSICS ARENA -->
+    <section class="pane bevel-out hidden" id="sideSandboxPane">
+      <div class="pane-title">
+        <span data-i18n="pane_side_arena">2D PLATFORMER PHYSICS ARENA</span>
+        <span id="sideSbBadge" class="badge">READY</span>
+      </div>
+      <div class="viewport-toolbar">
+        <select id="sideSbChar" style="width:auto; min-width:170px;" title="Side-View Character"></select>
+        <select id="sideSbParallax" style="width:auto; min-width:170px;" title="Parallax Background"></select>
+        <button class="px-btn sm teal" data-i18n="btn_launch_platformer" onclick="launchSideSandbox()">▶ LAUNCH PLATFORMER</button>
+      </div>
+      <iframe id="sideSandboxFrame"></iframe>
     </section>
 
     <!-- GALLERY LEFT PANE (shown in Gallery tab) -->
@@ -1381,6 +1491,7 @@ const state = {
   meta: null,
   assets: [],
   propDirs: [],
+  parallaxDirs: [],
   manifests: [],
   galleryFilter: 'all',
   selected: null,
@@ -1403,8 +1514,11 @@ const state = {
   curTagIdx: 0,
   lastTick: 0,
   selectedAnims: new Set(['walk']),
+  sideSelectedAnims: new Set(['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death']),
   uploadFile: null,
+  sideUploadFile: null,
   activeJob: null,
+  sideJob: null,
   batchJob: null,
   parallax: {
     images: [],
@@ -1436,6 +1550,7 @@ async function init() {
   state.meta = metaRes;
   state.assets = assetsRes.assets || [];
   state.propDirs = assetsRes.prop_dirs || [];
+  state.parallaxDirs = assetsRes.parallax_dirs || [];
 
   // ComfyUI LED
   const led = document.getElementById('comfyLed');
@@ -1449,10 +1564,18 @@ async function init() {
   }
 
   // Style presets
-  const fStyle = document.getElementById('fStyle');
-  fStyle.innerHTML = metaRes.styles
+  const styleOpts = metaRes.styles
     .map(s => `<option value="${s.name}">${s.name}</option>`)
     .join('');
+  const fStyle = document.getElementById('fStyle');
+  fStyle.innerHTML = styleOpts;
+  const sideStyle = document.getElementById('sideStyle');
+  if (sideStyle) {
+    sideStyle.innerHTML = styleOpts;
+    if (metaRes.styles.some(s => s.name === 'sidescroller_gothic')) {
+      sideStyle.value = 'sidescroller_gothic';
+    }
+  }
 
   // Palette swap list & VFX/Parallax selectors
   const palOpts = (metaRes.palettes || []).map(p => `<option value="${p}">${p}</option>`).join('');
@@ -1480,6 +1603,18 @@ async function init() {
     return `<button type="button" class="chip ${on}" data-anim="${a}" onclick="toggleAnimChip('${a}', this)">${a}</button>`;
   }).join('');
 
+  // Side-View 2D platformer anim chips
+  const sideAnims = (Array.isArray(metaRes.sidescroller_animations) && metaRes.sidescroller_animations.length)
+    ? metaRes.sidescroller_animations
+    : ['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death'];
+  state.sideSelectedAnims = new Set(sideAnims);
+  const sideChipsEl = document.getElementById('sideAnimChips');
+  if (sideChipsEl) {
+    sideChipsEl.innerHTML = sideAnims.map(a =>
+      `<button type="button" class="chip on" data-side-anim="${a}" onclick="toggleSideAnimChip('${a}', this)">${a}</button>`
+    ).join('');
+  }
+
   // Mode buttons
   document.querySelectorAll('#modeGrid button').forEach(btn => {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
@@ -1497,6 +1632,21 @@ async function init() {
     if (e.dataTransfer.files[0]) setUploadFile(e.dataTransfer.files[0]);
   };
   fileIn.onchange = () => { if (fileIn.files[0]) setUploadFile(fileIn.files[0]); };
+
+  // Side-View Dropzone (0-GPU optional PNG)
+  const sdz = document.getElementById('sideDropzone');
+  const sFileIn = document.getElementById('sideUpload');
+  if (sdz && sFileIn) {
+    sdz.onclick = () => sFileIn.click();
+    sdz.ondragover = (e) => { e.preventDefault(); sdz.classList.add('drag'); };
+    sdz.ondragleave = () => sdz.classList.remove('drag');
+    sdz.ondrop = (e) => {
+      e.preventDefault();
+      sdz.classList.remove('drag');
+      if (e.dataTransfer.files[0]) setSideUploadFile(e.dataTransfer.files[0]);
+    };
+    sFileIn.onchange = () => { if (sFileIn.files[0]) setSideUploadFile(sFileIn.files[0]); };
+  }
 
   populateSelectors();
   renderGallery();
@@ -1526,11 +1676,41 @@ function toggleAnimChip(anim, btn) {
   }
 }
 
+function setSideUploadFile(file) {
+  state.sideUploadFile = file;
+  const img = document.getElementById('sideUploadPreview');
+  img.src = URL.createObjectURL(file);
+  img.classList.remove('hidden');
+  document.getElementById('btnClearSideUpload')?.classList.remove('hidden');
+  setStatus(`Side-View 0-GPU input loaded: ${file.name}`);
+}
+
+function clearSideUpload() {
+  state.sideUploadFile = null;
+  const img = document.getElementById('sideUploadPreview');
+  if (img) { img.src = ''; img.classList.add('hidden'); }
+  const inp = document.getElementById('sideUpload');
+  if (inp) inp.value = '';
+  document.getElementById('btnClearSideUpload')?.classList.add('hidden');
+  setStatus('Cleared Side-View PNG upload (SDXL mode active)');
+}
+
+function toggleSideAnimChip(anim, btn) {
+  if (state.sideSelectedAnims.has(anim)) {
+    state.sideSelectedAnims.delete(anim);
+    btn.classList.remove('on');
+  } else {
+    state.sideSelectedAnims.add(anim);
+    btn.classList.add('on');
+  }
+}
+
 /* ---------- TABS & MODES ---------- */
 function switchTab(tab) {
   state.tab = tab;
   const ws = document.getElementById('workspace');
   ws.className = 'workspace' + (
+    tab === 'side' ? ' side-mode' :
     tab === 'gallery' ? ' gallery-mode' :
     tab === 'vfx' ? ' vfx-mode' :
     tab === 'sandbox' ? ' sandbox-mode' :
@@ -1538,6 +1718,7 @@ function switchTab(tab) {
   );
 
   document.getElementById('tabForge').classList.toggle('active', tab === 'forge');
+  document.getElementById('tabSide').classList.toggle('active', tab === 'side');
   document.getElementById('tabGallery').classList.toggle('active', tab === 'gallery');
   document.getElementById('tabVfx').classList.toggle('active', tab === 'vfx');
   document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
@@ -1545,12 +1726,14 @@ function switchTab(tab) {
 
   document.getElementById('forgePane').classList.toggle('hidden', tab !== 'forge');
   document.getElementById('viewportPane').classList.toggle('hidden', tab !== 'forge');
+  document.getElementById('sidePane').classList.toggle('hidden', tab !== 'side');
+  document.getElementById('sideSandboxPane').classList.toggle('hidden', tab !== 'side');
   document.getElementById('galleryPane').classList.toggle('hidden', tab !== 'gallery');
   document.getElementById('vfxPane').classList.toggle('hidden', tab !== 'vfx');
   document.getElementById('parallaxPreviewPane').classList.toggle('hidden', tab !== 'vfx');
   document.getElementById('batchPane').classList.toggle('hidden', tab !== 'batch');
   document.getElementById('batchLogPane').classList.toggle('hidden', tab !== 'batch');
-  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox' || tab === 'batch' || tab === 'vfx');
+  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox' || tab === 'batch' || tab === 'vfx' || tab === 'side');
   document.getElementById('sandboxControlsPane').classList.toggle('hidden', tab !== 'sandbox');
   document.getElementById('sandboxFramePane').classList.toggle('hidden', tab !== 'sandbox');
 
@@ -1591,6 +1774,7 @@ async function loadAssets() {
   const res = await fetch('/api/assets').then(r => r.json());
   state.assets = res.assets || [];
   state.propDirs = res.prop_dirs || [];
+  state.parallaxDirs = res.parallax_dirs || [];
   populateSelectors();
   renderGallery();
   setStatus(`Loaded ${state.assets.length} assets from output/`);
@@ -1617,6 +1801,21 @@ function populateSelectors() {
 
   const eqWep = document.getElementById('fEquipWeapon');
   eqWep.innerHTML = props.map(p => `<option value="${p.rel_dir}">${p.name}</option>`).join('');
+
+  const sideSbChar = document.getElementById('sideSbChar');
+  if (sideSbChar) {
+    const prevChar = sideSbChar.value;
+    sideSbChar.innerHTML = chars.map(c => `<option value="${c.rel_dir}">${c.name} (${c.width}x${c.height})</option>`).join('');
+    if (prevChar && chars.some(c => c.rel_dir === prevChar)) sideSbChar.value = prevChar;
+  }
+
+  const sideSbParallax = document.getElementById('sideSbParallax');
+  if (sideSbParallax) {
+    const prevPar = sideSbParallax.value;
+    sideSbParallax.innerHTML = '<option value="">None (Procedural Sky)</option>' +
+      state.parallaxDirs.map(d => `<option value="${d}">🏔 ${d}</option>`).join('');
+    if (prevPar && state.parallaxDirs.includes(prevPar)) sideSbParallax.value = prevPar;
+  }
 }
 
 function setGalleryFilter(filter, btn) {
@@ -2397,6 +2596,78 @@ function launchSandbox() {
   setStatus(`Sandbox running: ${ch}`);
 }
 
+async function startSideForge() {
+  const fd = new FormData();
+  fd.append('name', document.getElementById('sideName').value || 'gothic_hunter_2d');
+  fd.append('prompt', document.getElementById('sidePrompt').value || '');
+  fd.append('style', document.getElementById('sideStyle').value || 'sidescroller_gothic');
+  fd.append('size', document.getElementById('sideSize').value || '64');
+  fd.append('seed', document.getElementById('sideSeed').value || '42');
+  fd.append('outline', document.getElementById('sideOutline').value || 'black');
+  fd.append('palette_mode', document.getElementById('sidePalMode').value || 'auto');
+  fd.append('max_colors', document.getElementById('sideMaxColors').value || '24');
+  const anims = Array.from(state.sideSelectedAnims);
+  fd.append('animations', (anims.length ? anims : ['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death']).join(','));
+  if (state.sideUploadFile) fd.append('upload', state.sideUploadFile);
+
+  const btn = document.getElementById('btnForgeSide');
+  btn.disabled = true;
+  document.getElementById('sideJobBadge').textContent = 'RUNNING';
+  document.getElementById('sideLogBox').textContent = '> Starting 2D Side-View forge...';
+  setStatus('Forging 2D Side-View platformer sprite...');
+
+  try {
+    const resp = await fetch('/api/sidescroller', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Side-view request failed');
+    state.sideJob = data.job_id;
+    pollSideJob(data.job_id);
+  } catch (err) {
+    document.getElementById('sideLogBox').textContent += '\n> [ERROR] ' + err.message;
+    btn.disabled = false;
+    document.getElementById('sideJobBadge').textContent = 'ERROR';
+    setStatus('Side-View error: ' + err.message);
+  }
+}
+
+async function pollSideJob(jobId) {
+  const res = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
+  const box = document.getElementById('sideLogBox');
+  box.textContent = (res.logs || []).join('\n');
+  box.scrollTop = box.scrollHeight;
+  document.getElementById('sideJobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+
+  if (res.status === 'running') {
+    setTimeout(() => pollSideJob(jobId), 700);
+    return;
+  }
+  document.getElementById('btnForgeSide').disabled = false;
+  if (res.status === 'done') {
+    setStatus(`Forged 2D Side-View '${res.name}' in ${res.elapsed_sec}s`);
+    await loadAssets();
+    const sideSel = document.getElementById('sideSbChar');
+    if (sideSel && res.result_dir_rel) {
+      sideSel.value = res.result_dir_rel;
+      launchSideSandbox();
+    }
+  } else {
+    setStatus(`Side-View error: ${res.error}`);
+  }
+}
+
+function launchSideSandbox() {
+  const ch = document.getElementById('sideSbChar')?.value || '';
+  const par = document.getElementById('sideSbParallax')?.value || '';
+  if (!ch) {
+    setStatus('Select or forge a 2D character first');
+    return;
+  }
+  const url = `/api/platformer-sandbox?character=${encodeURIComponent(ch)}&parallax=${encodeURIComponent(par)}&t=${Date.now()}`;
+  document.getElementById('sideSandboxFrame').src = url;
+  document.getElementById('sideSbBadge').textContent = ch.toUpperCase();
+  setStatus(`Platformer Sandbox running: ${ch}`);
+}
+
 async function openFolder() {
   if (!state.selected) return;
   const fd = new FormData();
@@ -2585,6 +2856,7 @@ async function generateParallax() {
     ).join('') + `<a class="px-btn sm teal" href="${data.preview_url}" download="parallax_preview.png">⬇ Preview PNG</a>`;
 
     renderParallaxCanvas();
+    await loadAssets();
     log(`> [PARALLAX] Generated 4 seamless layers in output/${data.rel_dir}`);
     setStatus(`Parallax '${data.name}' ready!`);
   } catch (err) {
@@ -3079,7 +3351,9 @@ const LANG_STORAGE_KEY = 'pixelgen_forge_lang_v1';
 
 const I18N = {
   en: {
-    tab_forge: 'Forge', tab_gallery: 'Gallery', tab_vfx: 'VFX & BG', tab_batch: 'Batch', tab_sandbox: 'Sandbox',
+    tab_forge: 'Forge', tab_side: 'Side-View 2D', tab_gallery: 'Gallery', tab_vfx: 'VFX & BG', tab_batch: 'Batch', tab_sandbox: 'Sandbox',
+    pane_side_studio: '2D SIDE-VIEW / PLATFORMER STUDIO', pane_side_arena: '2D PLATFORMER PHYSICS ARENA',
+    btn_forge_side: '⚡ FORGE 2D SIDE-VIEW', btn_launch_platformer: '▶ LAUNCH PLATFORMER',
     btn_free_vram: 'Free VRAM', pane_inspector: 'RECIPE INSPECTOR', lbl_mode: 'Generation Mode',
     btn_forge: '⚡ FORGE ASSET', pane_gallery: 'OUTPUT LIBRARY', btn_refresh: 'Refresh',
     flt_all: 'All', flt_chars: 'Chars', flt_props: 'Props', flt_tilesets: 'Tilesets',
@@ -3097,7 +3371,9 @@ const I18N = {
     btn_onion: '👻 Onion', btn_pack_atlas: '📦 Pack Atlas',
   },
   uk: {
-    tab_forge: 'Кузня', tab_gallery: 'Галерея', tab_vfx: 'VFX і Фон', tab_batch: 'Черга', tab_sandbox: 'Арена',
+    tab_forge: 'Кузня', tab_side: '2D Платформер', tab_gallery: 'Галерея', tab_vfx: 'VFX і Фон', tab_batch: 'Черга', tab_sandbox: 'Арена',
+    pane_side_studio: '2D СТУДІЯ ПЛАТФОРМЕРА', pane_side_arena: '2D АРЕНА ФІЗИКИ ПЛАТФОРМЕРА',
+    btn_forge_side: '⚡ ЗГЕНЕРУВАТИ 2D СПРАЙТ', btn_launch_platformer: '▶ ЗАПУСТИТИ ПЛАТФОРМЕР',
     btn_free_vram: 'Очистити VRAM', pane_inspector: 'ІНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерації',
     btn_forge: '⚡ ЗГЕНЕРУВАТИ', pane_gallery: 'БІБЛІОТЕКА АСЕТІВ', btn_refresh: 'Оновити',
     flt_all: 'Усі', flt_chars: 'Персонажі', flt_props: 'Пропси', flt_tilesets: 'Тайлсети',
@@ -3115,7 +3391,9 @@ const I18N = {
     btn_onion: '👻 Шлейф', btn_pack_atlas: '📦 Атлас',
   },
   ru: {
-    tab_forge: 'Кузница', tab_gallery: 'Галерея', tab_vfx: 'VFX и Фон', tab_batch: 'Пакет', tab_sandbox: 'Песочница',
+    tab_forge: 'Кузница', tab_side: '2D Платформер', tab_gallery: 'Галерея', tab_vfx: 'VFX и Фон', tab_batch: 'Пакет', tab_sandbox: 'Песочница',
+    pane_side_studio: '2D СТУДИЯ ПЛАТФОРМЕРА', pane_side_arena: '2D АРЕНА ФИЗИКИ ПЛАТФОРМЕРА',
+    btn_forge_side: '⚡ СОЗДАТЬ 2D СПРАЙТ', btn_launch_platformer: '▶ ЗАПУСТИТЬ ПЛАТФОРМЕР',
     btn_free_vram: 'Сброс VRAM', pane_inspector: 'ИНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерации',
     btn_forge: '⚡ СГЕНЕРИРОВАТЬ', pane_gallery: 'БИБЛИОТЕКА АССЕТОВ', btn_refresh: 'Обновить',
     flt_all: 'Все', flt_chars: 'Персонажи', flt_props: 'Пропсы', flt_tilesets: 'Тайлсеты',
@@ -3133,7 +3411,9 @@ const I18N = {
     btn_onion: '👻 Калька', btn_pack_atlas: '📦 Атлас',
   },
   es: {
-    tab_forge: 'Forja', tab_gallery: 'Galería', tab_vfx: 'VFX y Fondo', tab_batch: 'Lote', tab_sandbox: 'Arena',
+    tab_forge: 'Forja', tab_side: 'Vista 2D', tab_gallery: 'Galería', tab_vfx: 'VFX y Fondo', tab_batch: 'Lote', tab_sandbox: 'Arena',
+    pane_side_studio: 'ESTUDIO 2D PLATAFORMAS', pane_side_arena: 'ARENA FÍSICA 2D PLATAFORMAS',
+    btn_forge_side: '⚡ FORJAR 2D LATERAL', btn_launch_platformer: '▶ INICIAR PLATAFORMAS',
     btn_free_vram: 'Liberar VRAM', pane_inspector: 'INSPECTOR DE RECETA', lbl_mode: 'Modo de generación',
     btn_forge: '⚡ FORJAR ASSET', pane_gallery: 'BIBLIOTECA', btn_refresh: 'Actualizar',
     flt_all: 'Todos', flt_chars: 'Personajes', flt_props: 'Objetos', flt_tilesets: 'Tilesets',
@@ -3151,7 +3431,9 @@ const I18N = {
     btn_onion: '👻 Cebolla', btn_pack_atlas: '📦 Empacar Atlas',
   },
   de: {
-    tab_forge: 'Schmiede', tab_gallery: 'Galerie', tab_vfx: 'VFX & BG', tab_batch: 'Stapel', tab_sandbox: 'Sandbox',
+    tab_forge: 'Schmiede', tab_side: '2D Seitenansicht', tab_gallery: 'Galerie', tab_vfx: 'VFX & BG', tab_batch: 'Stapel', tab_sandbox: 'Sandbox',
+    pane_side_studio: '2D SEITENANSICHT / PLATTFORMER', pane_side_arena: '2D PLATTFORMER PHYSIK-ARENA',
+    btn_forge_side: '⚡ 2D SEITENANSICHT', btn_launch_platformer: '▶ PLATTFORMER STARTEN',
     btn_free_vram: 'VRAM leeren', pane_inspector: 'REZEPT-INSPEKTOR', lbl_mode: 'Generierungsmodus',
     btn_forge: '⚡ ASSET ERZEUGEN', pane_gallery: 'BIBLIOTHEK', btn_refresh: 'Aktualisieren',
     flt_all: 'Alle', flt_chars: 'Charaktere', flt_props: 'Props', flt_tilesets: 'Tilesets',
@@ -3169,7 +3451,9 @@ const I18N = {
     btn_onion: '👻 Zwiebel', btn_pack_atlas: '📦 Atlas packen',
   },
   fr: {
-    tab_forge: 'Forge', tab_gallery: 'Galerie', tab_vfx: 'VFX & Fond', tab_batch: 'Lot', tab_sandbox: 'Arène',
+    tab_forge: 'Forge', tab_side: 'Vue 2D', tab_gallery: 'Galerie', tab_vfx: 'VFX & Fond', tab_batch: 'Lot', tab_sandbox: 'Arène',
+    pane_side_studio: 'STUDIO 2D PLATEFORME', pane_side_arena: 'ARÈNE PHYSIQUE 2D PLATEFORME',
+    btn_forge_side: '⚡ FORGER 2D PROFIL', btn_launch_platformer: '▶ LANCER PLATEFORME',
     btn_free_vram: 'Vider VRAM', pane_inspector: 'INSPECTEUR', lbl_mode: 'Mode de génération',
     btn_forge: '⚡ FORGER ASSET', pane_gallery: 'BIBLIOTHÈQUE', btn_refresh: 'Actualiser',
     flt_all: 'Tous', flt_chars: 'Persos', flt_props: 'Objets', flt_tilesets: 'Tilesets',
@@ -3187,7 +3471,9 @@ const I18N = {
     btn_onion: '👻 Pelure', btn_pack_atlas: '📦 Packer Atlas',
   },
   zh: {
-    tab_forge: '锻造', tab_gallery: '图库', tab_vfx: '特效与背景', tab_batch: '批量', tab_sandbox: '沙盒',
+    tab_forge: '锻造', tab_side: '横版 2D', tab_gallery: '图库', tab_vfx: '特效与背景', tab_batch: '批量', tab_sandbox: '沙盒',
+    pane_side_studio: '2D 横版平台工作室', pane_side_arena: '2D 平台物理沙盒',
+    btn_forge_side: '⚡ 生成 2D 横版角色', btn_launch_platformer: '▶ 启动横版沙盒',
     btn_free_vram: '释放显存', pane_inspector: '生成配置', lbl_mode: '生成模式',
     btn_forge: '⚡ 开始生成', pane_gallery: '资源库', btn_refresh: '刷新',
     flt_all: '全部', flt_chars: '角色', flt_props: '道具', flt_tilesets: '瓦片集',
@@ -3205,7 +3491,9 @@ const I18N = {
     btn_onion: '👻 洋葱皮', btn_pack_atlas: '📦 打包图集',
   },
   ja: {
-    tab_forge: '生成', tab_gallery: 'ギャラリー', tab_vfx: 'VFX & 背景', tab_batch: '一括', tab_sandbox: 'サンドボックス',
+    tab_forge: '生成', tab_side: '横スクロール2D', tab_gallery: 'ギャラリー', tab_vfx: 'VFX & 背景', tab_batch: '一括', tab_sandbox: 'サンドボックス',
+    pane_side_studio: '2D 横スクロールスタジオ', pane_side_arena: '2D プラットフォーマー物理アリーナ',
+    btn_forge_side: '⚡ 2D 横視点生成', btn_launch_platformer: '▶ プラットフォーマー起動',
     btn_free_vram: 'VRAM解放', pane_inspector: 'レシピ設定', lbl_mode: '生成モード',
     btn_forge: '⚡ アセット生成', pane_gallery: 'アセット一覧', btn_refresh: '更新',
     flt_all: 'すべて', flt_chars: 'キャラ', flt_props: '小物', flt_tilesets: 'タイル',

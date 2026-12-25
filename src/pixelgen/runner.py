@@ -19,6 +19,7 @@ from pixelgen.comfy import (
     build_sdxl_ipadapter_view_workflow,
     build_sdxl_pixel_refine_workflow,
     build_sdxl_pixel_sheet_workflow,
+    build_sdxl_sideview_hero_workflow,
     ensure_comfy_running,
     ensure_default_templates,
     extract_front_outer_contour,
@@ -38,9 +39,11 @@ from pixelgen.models import (
 )
 from pixelgen.presets import load_style_preset
 from pixelgen.sanitizer import (
+    SIDESCROLLER_ANIMS,
     animate_walk_4dir,
     animate_walk_8dir,
     build_animation_suite,
+    build_sidescroller_suite,
     sanitize_frames,
     sanitize_spritesheet,
 )
@@ -56,6 +59,7 @@ class RecipeMode(StrEnum):
     LOCAL_RIG = "local_rig"    # Procedural animations from an existing local PNG (0 GPU)
     EQUIP = "equip"            # Offline 0-GPU modular weapon socket compositor + optional combat anims
     TILESET = "tileset"        # Seamless 4x4 (3x3 autotile) RPG tileset generator
+    SIDESCROLLER = "sidescroller"  # 2D side-view platformer hero + procedural platformer animation suite
 
 
 class AssetRecipe(BaseModel):
@@ -268,6 +272,12 @@ class PipelineRunner:
                 raise FileNotFoundError(f"local_rig requires an existing input_path, got: {recipe.input_path}")
             src = Image.open(recipe.input_path).convert("RGBA")
             return self._export_procedural_hero(src, recipe, san_cfg, target_dir)
+
+        if recipe.mode == RecipeMode.SIDESCROLLER and recipe.input_path is not None:
+            if not recipe.input_path.is_file():
+                raise FileNotFoundError(f"sidescroller input_path not found: {recipe.input_path}")
+            src = Image.open(recipe.input_path).convert("RGBA")
+            return self._export_sidescroller(src, recipe, san_cfg, target_dir)
 
         if recipe.mode == RecipeMode.EQUIP:
             if recipe.input_path is None:
@@ -739,15 +749,60 @@ class PipelineRunner:
             duration_ms=recipe.duration_ms,
             side_view=recipe.side_view,
         )
+        n_f = len(all_frames)
+        g_cols = min(8, n_f)
+        g_rows = max(1, (n_f + g_cols - 1) // g_cols)
         spec = SpriteSpec(
             name=recipe.name,
-            frame_count=len(all_frames),
-            grid_cols=len(all_frames),
-            grid_rows=1,
+            frame_count=n_f,
+            grid_cols=g_cols,
+            grid_rows=g_rows,
             animations=tags,
             sanitizer=san_cfg,
         )
-        return export_to_aseprite(all_frames, pal_hex, spec, self.config, out_dir=target_dir)
+        return export_to_aseprite(
+            all_frames,
+            pal_hex,
+            spec,
+            self.config,
+            out_dir=target_dir,
+            preview_cols=g_cols,
+        )
+
+    def _export_sidescroller(
+        self,
+        raw_img: Image.Image,
+        recipe: AssetRecipe,
+        san_cfg: SanitizerConfig,
+        target_dir: Path,
+    ) -> ExportResult:
+        base_frames, pal_hex = sanitize_frames([np.asarray(raw_img, dtype=np.uint8)], san_cfg)
+        pal_rgb = _hex_to_rgb_array(pal_hex)
+        all_frames, tags = build_sidescroller_suite(
+            base_frames[0],
+            animations=recipe.animations or list(SIDESCROLLER_ANIMS),
+            palette_rgb=pal_rgb,
+            duration_ms=recipe.duration_ms,
+        )
+        n_f = len(all_frames)
+        g_cols = min(8, n_f)
+        g_rows = max(1, (n_f + g_cols - 1) // g_cols)
+        spec = SpriteSpec(
+            name=recipe.name,
+            frame_count=n_f,
+            grid_cols=g_cols,
+            grid_rows=g_rows,
+            animations=tags,
+            sanitizer=san_cfg,
+        )
+        return export_to_aseprite(
+            all_frames,
+            pal_hex,
+            spec,
+            self.config,
+            out_dir=target_dir,
+            preview_cols=g_cols,
+        )
 
     def _run_with_comfy(
         self,
@@ -770,6 +825,18 @@ class PipelineRunner:
             raw_img = client.run_workflow(wf)[0].convert("RGBA")
             raw_img.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
             return self._export_procedural_hero(raw_img, recipe, san_cfg, target_dir)
+
+        if recipe.mode == RecipeMode.SIDESCROLLER:
+            wf = build_sdxl_sideview_hero_workflow(
+                prompt=recipe.prompt,
+                style_preset=style,
+                seed=recipe.seed,
+                steps=recipe.steps,
+                filename_prefix=f"pixelgen_side_{recipe.name}",
+            )
+            raw_img = client.run_workflow(wf)[0].convert("RGBA")
+            raw_img.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
+            return self._export_sidescroller(raw_img, recipe, san_cfg, target_dir)
 
         if recipe.mode == RecipeMode.IMG2IMG:
             if not recipe.input_path or not recipe.input_path.is_file():

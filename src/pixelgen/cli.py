@@ -114,6 +114,29 @@ def main(argv: list[str] | None = None) -> int:
     hero.add_argument("--out-dir", type=Path, default=None)
     _add_palette_flags(hero)
 
+    # --- sidescroller (2D side-view platformer hero + procedural platformer animation suite) ---
+    sc = sub.add_parser(
+        "sidescroller",
+        help="Generate or rig a 2D side-view platformer hero (idle, run, jump, fall, crouch, attack, hit, death)",
+    )
+    sc.add_argument("prompt", nargs="?", default="", help="Character prompt (optional when --input is provided)")
+    sc.add_argument("--name", required=True)
+    sc.add_argument("--input", type=Path, default=None, help="Existing local side-view PNG for 0-GPU offline rigging")
+    sc.add_argument("--style", default="sidescroller_gothic", help="Style preset name or YAML path")
+    sc.add_argument("--size", type=int, default=64)
+    sc.add_argument(
+        "--animations",
+        default="idle,run,jump,fall,crouch,attack,hit,death",
+        help="Comma-separated: idle,run,jump,fall,crouch,attack,hit,death",
+    )
+    sc.add_argument("--outline", choices=[m.value for m in OutlineMode], default=None)
+    sc.add_argument("--bg-mode", choices=[m.value for m in BgRemoveMode], default=BgRemoveMode.REMBG.value)
+    sc.add_argument("--seed", type=int, default=42)
+    sc.add_argument("--steps", type=int, default=None)
+    sc.add_argument("--duration", type=int, default=110)
+    sc.add_argument("--out-dir", type=Path, default=None)
+    _add_palette_flags(sc)
+
     # --- walk-rig (0 GPU procedural animation suite from an existing PNG) ---
     rig = sub.add_parser("walk-rig", help="Build procedural animations (idle/walk/hit/death) from an existing PNG")
     rig.add_argument("input", type=Path)
@@ -225,8 +248,15 @@ def main(argv: list[str] | None = None) -> int:
     # --- play (generate self-contained HTML5 WASD + Combat sandbox) ---
     pl = sub.add_parser("play", help="Generate a self-contained HTML5 WASD + Space combat sandbox for any exported asset")
     pl.add_argument("asset_dir", type=Path, help="Exported character directory containing *_sheet.png and *.json")
+    pl.add_argument(
+        "--mode",
+        choices=("topdown", "platformer"),
+        default="topdown",
+        help="Sandbox physics mode: 'topdown' (RPG WASD) or 'platformer' (2D side-scroller physics)",
+    )
     pl.add_argument("--tileset", type=Path, default=None, help="Optional exported tileset directory to render as the live RPG floor")
     pl.add_argument("--props", type=Path, default=None, help="Optional directory containing exported prop *_sheet.png files (Y-sorted)")
+    pl.add_argument("--parallax", type=Path, default=None, help="Optional exported parallax directory for platformer mode")
     pl.add_argument("--out", type=Path, default=None, help="Optional output .html path")
     pl.add_argument("--open", dest="open_browser", action="store_true", help="Open sandbox.html in default browser")
 
@@ -383,6 +413,27 @@ def main(argv: list[str] | None = None) -> int:
         _print_result(runner.run(recipe, out_dir=args.out_dir))
         return 0
 
+    if args.command == "sidescroller":
+        if args.input is None and not args.prompt.strip():
+            parser.error("sidescroller requires either a prompt or --input <local.png>")
+        recipe = AssetRecipe(
+            name=args.name,
+            prompt=args.prompt,
+            mode=RecipeMode.SIDESCROLLER,
+            style=args.style,
+            input_path=args.input,
+            size=args.size,
+            animations=[a.strip() for a in args.animations.split(",") if a.strip()],
+            palette=_parse_palette_args(args),
+            outline=OutlineMode(args.outline) if args.outline else None,
+            bg_mode=BgRemoveMode(args.bg_mode),
+            seed=args.seed,
+            steps=args.steps,
+            duration_ms=args.duration,
+        )
+        _print_result(runner.run(recipe, out_dir=args.out_dir))
+        return 0
+
     if args.command == "walk-rig":
         recipe = AssetRecipe(
             name=args.name,
@@ -503,11 +554,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "play":
         import webbrowser
-        from pixelgen.sandbox import build_playable_sandbox_html
 
-        html_path = build_playable_sandbox_html(
-            args.asset_dir, out_html=args.out, tileset_dir=args.tileset, props_dir=args.props
-        )
+        if args.mode == "platformer":
+            from pixelgen.sidescroller_sandbox import build_platformer_sandbox_html
+
+            html_path = build_platformer_sandbox_html(
+                args.asset_dir, out_html=args.out, parallax_dir=args.parallax
+            )
+        else:
+            from pixelgen.sandbox import build_playable_sandbox_html
+
+            html_path = build_playable_sandbox_html(
+                args.asset_dir, out_html=args.out, tileset_dir=args.tileset, props_dir=args.props
+            )
         print(f"Playable Sandbox:  {html_path}")
         if args.open_browser:
             webbrowser.open(html_path.as_uri())
