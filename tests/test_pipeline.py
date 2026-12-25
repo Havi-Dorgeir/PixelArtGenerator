@@ -964,7 +964,17 @@ def test_godot_and_unity_exporters_for_sprites_and_tilesets(tmp_path: Path) -> N
     assert "name: knight_walk_down_0" in meta_txt and "name: knight_attack_down_1" in meta_txt
     assert "pivot: {x: 0.5, y: 0.0}" in meta_txt
 
-    # 2. Tileset export for Godot 4 (Terrain peering bits) & Unity (bottom-up Y flip)
+    # Unreal Engine 5 Paper2D export (.paper2dsprites + import_to_ue5.py + sockets)
+    ue_out = export_for_engine(cdir, "unreal")
+    assert ue_out["paper2dsprites"].is_file() and ue_out["ue5_script"].is_file() and ue_out["sockets"].is_file()
+    p2d = json.loads(ue_out["paper2dsprites"].read_text(encoding="utf-8"))
+    assert p2d["meta"]["image"] == "knight_sheet.png"
+    assert "S_knight_walk_down_00.png" in p2d["frames"] and "S_knight_attack_down_01.png" in p2d["frames"]
+    ue_py = ue_out["ue5_script"].read_text(encoding="utf-8")
+    compile(ue_py, str(ue_out["ue5_script"]), "exec")
+    assert "TF_NEAREST" in ue_py and "TMGS_NO_MIPMAPS" in ue_py and "PaperFlipbookFactory" in ue_py
+
+    # 2. Tileset export for Godot 4 (Terrain peering bits), Unity (bottom-up Y flip), & UE5 (PaperTileSet)
     tdir = tmp_path / "valhalla_ts"
     tdir.mkdir()
     ts_png = Image.new("RGBA", (128, 128), (60, 100, 60, 255))
@@ -992,6 +1002,11 @@ def test_godot_and_unity_exporters_for_sprites_and_tilesets(tmp_path: Path) -> N
     assert "name: valhalla_ts_top_left" in ut_txt
     # Row 0 (y=0, h=32) in 128px image must map to Unity bottom-up y = 128 - 32 = 96
     assert "y: 96" in ut_txt
+
+    uet_out = export_for_engine(tdir, "unreal")
+    uet_py = uet_out["ue5_script"].read_text(encoding="utf-8")
+    compile(uet_py, str(uet_out["ue5_script"]), "exec")
+    assert "PaperTileSetFactory" in uet_py and "TILE_SIZE = 32" in uet_py
 
 
 def test_environment_procedural_animations_sway_float_water_invariants() -> None:

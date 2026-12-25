@@ -428,6 +428,220 @@ def export_unity_sprite_meta(
     return result
 
 
+def export_unreal_paper2d(
+    asset_dir: Path,
+    out_dir: Path | None = None,
+    ppu: float = 1.0,
+    ue_dest_path: str = "/Game/PixelGen",
+) -> dict[str, Path]:
+    """Export any spritesheet or tileset for Unreal Engine 5 Paper2D.
+
+    Generates:
+      1. Native `.paper2dsprites` JSON Sprite Sheet (drag-and-drop directly into UE5 Content Browser).
+      2. Ready-to-run `import_to_ue5.py` Editor Python script that imports the texture with crisp
+         Paper2D settings (TF_NEAREST, TMGS_NO_MIPMAPS, TEXTUREGROUP_PIXELS2D) and auto-builds
+         all `UPaperSprite` + `UPaperFlipbook` (or `UPaperTileSet`) assets in one click!
+      3. Companion `*_sockets.json` if weapon sockets exist.
+    """
+    asset_dir = asset_dir.resolve()
+    tileset_pngs = sorted(asset_dir.glob("*_tileset.png")) if asset_dir.is_dir() else []
+    is_tileset = bool(tileset_pngs) or (asset_dir.is_file() and asset_dir.name.endswith("_tileset.png"))
+
+    sockets: list[dict] | None = None
+    ue_folder = ue_dest_path.rstrip("/")
+
+    if is_tileset:
+        png_path = asset_dir if asset_dir.is_file() else tileset_pngs[0]
+        asset_name = png_path.stem[:-8] if png_path.stem.endswith("_tileset") else png_path.stem
+        json_path = png_path.parent / f"{asset_name}_tileset.json"
+        meta = json.loads(json_path.read_text(encoding="utf-8")) if json_path.is_file() else {}
+        tile_size = int(meta.get("tile_size", 32))
+
+        dest_dir = (out_dir or (png_path.parent / "unreal")).resolve()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dst_png = dest_dir / png_path.name
+        if png_path.resolve() != dst_png.resolve():
+            shutil.copy2(png_path, dst_png)
+
+        py_script = f'''"""Auto-generated UE5 Paper2D TileSet importer for '{asset_name}'.
+Run inside Unreal Editor Output Log:
+    py "{dst_png.parent.as_posix()}/import_to_ue5.py"
+"""
+import unreal
+
+PNG_PATH = r"{dst_png.as_posix()}"
+DEST_PATH = "{ue_folder}/{asset_name}"
+TILE_SIZE = {tile_size}
+
+def run():
+    task = unreal.AssetImportTask()
+    task.filename = PNG_PATH
+    task.destination_path = DEST_PATH
+    task.destination_name = "T_{asset_name}"
+    task.automated = True
+    task.replace_existing = True
+    task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+    tex = unreal.EditorAssetLibrary.load_asset(f"{{DEST_PATH}}/T_{asset_name}")
+    if tex:
+        tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+        tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_USER_INTERFACE2D)
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PIXELS2D)
+        tex.set_editor_property("never_stream", True)
+        unreal.EditorAssetLibrary.save_loaded_asset(tex)
+
+        factory = unreal.PaperTileSetFactory()
+        tileset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            "TS_{asset_name}", DEST_PATH, unreal.PaperTileSet, factory
+        )
+        if tileset:
+            tileset.set_editor_property("tile_sheet", tex)
+            tileset.set_editor_property("tile_size", unreal.IntPoint(TILE_SIZE, TILE_SIZE))
+            unreal.EditorAssetLibrary.save_loaded_asset(tileset)
+            unreal.log(f"[PixelGen] Imported Paper2D TileSet: {{DEST_PATH}}/TS_{asset_name}")
+
+if __name__ == "__main__":
+    run()
+'''
+        py_path = dest_dir / "import_to_ue5.py"
+        py_path.write_text(py_script, encoding="utf-8")
+        return {"ue5_script": py_path, "texture": dst_png}
+
+    # Character / Animated Prop spritesheet
+    asset_name, png_path, frames, tags, sockets = _parse_sprite_asset(asset_dir)
+    img_w, img_h = Image.open(png_path).size
+
+    dest_dir = (out_dir or (png_path.parent / "unreal")).resolve()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dst_png = dest_dir / png_path.name
+    if png_path.resolve() != dst_png.resolve():
+        shutil.copy2(png_path, dst_png)
+
+    # 1. Native UE5 Paper2D `.paper2dsprites` JSON (TexturePacker JSON Hash format supported by UE5 PaperSpriteSheetImporter)
+    frame_names: dict[int, str] = {}
+    tag_specs: list[dict] = []
+    for tag in tags:
+        f_from = max(0, int(tag["from"]))
+        f_to = min(len(frames) - 1, int(tag["to"]))
+        durs = [max(20, int(frames[i]["duration"])) for i in range(f_from, f_to + 1)]
+        fps = round(1000.0 / (sum(durs) / max(1, len(durs))), 2)
+        names_in_tag: list[str] = []
+        for local_i, global_i in enumerate(range(f_from, f_to + 1)):
+            sp_name = f"S_{asset_name}_{tag['name']}_{local_i:02d}"
+            frame_names[global_i] = sp_name
+            names_in_tag.append(sp_name)
+        tag_specs.append({"name": tag["name"], "fps": fps, "sprites": names_in_tag})
+
+    p2d_frames: dict[str, dict] = {}
+    for i, f in enumerate(frames):
+        sp_name = frame_names.get(i, f"S_{asset_name}_{i:02d}")
+        p2d_frames[f"{sp_name}.png"] = {
+            "frame": {"x": f["x"], "y": f["y"], "w": f["w"], "h": f["h"]},
+            "rotated": False,
+            "trimmed": False,
+            "spriteSourceSize": {"x": 0, "y": 0, "w": f["w"], "h": f["h"]},
+            "sourceSize": {"w": f["w"], "h": f["h"]},
+            "pivot": {"x": 0.5, "y": 1.0},  # Bottom-center pivot in Paper2D JSON
+        }
+
+    p2d_doc = {
+        "frames": p2d_frames,
+        "meta": {
+            "app": "PixelArtGenerator",
+            "version": "1.0",
+            "image": dst_png.name,
+            "format": "RGBA8888",
+            "size": {"w": img_w, "h": img_h},
+            "scale": str(ppu),
+        },
+    }
+    p2d_path = dest_dir / f"{asset_name}.paper2dsprites"
+    p2d_path.write_text(json.dumps(p2d_doc, indent=2), encoding="utf-8")
+
+    # 2. Ready-to-run UE5 Editor Python script (imports .paper2dsprites, sets Pixel2D texture flags, builds all UPaperFlipbooks)
+    tags_json = json.dumps(tag_specs, indent=2)
+    py_script = f'''"""Auto-generated UE5 Paper2D SpriteSheet + Flipbook importer for '{asset_name}'.
+Run inside Unreal Editor Output Log:
+    py "{dest_dir.as_posix()}/import_to_ue5.py"
+"""
+import unreal
+
+SPRITESHEET_JSON = r"{p2d_path.as_posix()}"
+DEST_PATH = "{ue_folder}/{asset_name}"
+FLIPBOOK_TAGS = {tags_json}
+
+def run():
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    task = unreal.AssetImportTask()
+    task.filename = SPRITESHEET_JSON
+    task.destination_path = DEST_PATH
+    task.automated = True
+    task.replace_existing = True
+    task.save = True
+    tools.import_asset_tasks([task])
+
+    # Apply crisp Paper2D pixel-art texture settings (Nearest filter, No Mipmaps)
+    for asset_path in unreal.EditorAssetLibrary.list_assets(DEST_PATH, recursive=True):
+        obj = unreal.EditorAssetLibrary.load_asset(asset_path)
+        if isinstance(obj, unreal.Texture2D):
+            obj.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+            obj.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+            obj.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_USER_INTERFACE2D)
+            obj.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PIXELS2D)
+            obj.set_editor_property("never_stream", True)
+            unreal.EditorAssetLibrary.save_loaded_asset(obj)
+
+    # Index imported UPaperSprite assets by short name
+    sprites_by_name = {{}}
+    for asset_path in unreal.EditorAssetLibrary.list_assets(DEST_PATH, recursive=True):
+        obj = unreal.EditorAssetLibrary.load_asset(asset_path)
+        if isinstance(obj, unreal.PaperSprite):
+            sprites_by_name[obj.get_name()] = obj
+
+    # Auto-build UPaperFlipbook for every animation tag
+    fb_factory = unreal.PaperFlipbookFactory()
+    for tag in FLIPBOOK_TAGS:
+        fb_name = f"FB_{asset_name}_{{tag['name']}}"
+        fb_full = f"{{DEST_PATH}}/{{fb_name}}"
+        if unreal.EditorAssetLibrary.does_asset_exist(fb_full):
+            unreal.EditorAssetLibrary.delete_asset(fb_full)
+        fb = tools.create_asset(fb_name, DEST_PATH, unreal.PaperFlipbook, fb_factory)
+        if not fb:
+            continue
+        fb.set_editor_property("frames_per_second", float(tag["fps"]))
+        key_frames = []
+        for sp_name in tag["sprites"]:
+            sp = sprites_by_name.get(sp_name)
+            if sp:
+                kf = unreal.PaperFlipbookKeyFrame()
+                kf.set_editor_property("sprite", sp)
+                kf.set_editor_property("frame_run", 1)
+                key_frames.append(kf)
+        if key_frames:
+            fb.set_editor_property("key_frames", key_frames)
+            unreal.EditorAssetLibrary.save_loaded_asset(fb)
+            unreal.log(f"[PixelGen] Built PaperFlipbook: {{fb_full}} ({{len(key_frames)}}f @ {{tag['fps']}} fps)")
+
+if __name__ == "__main__":
+    run()
+'''
+    py_path = dest_dir / "import_to_ue5.py"
+    py_path.write_text(py_script, encoding="utf-8")
+
+    result: dict[str, Path] = {
+        "paper2dsprites": p2d_path,
+        "ue5_script": py_path,
+        "texture": dst_png,
+    }
+    if sockets is not None:
+        sock_path = dest_dir / f"{asset_name}_sockets.json"
+        sock_path.write_text(json.dumps({"asset": asset_name, "sockets": sockets}, indent=2), encoding="utf-8")
+        result["sockets"] = sock_path
+    return result
+
+
 def export_for_engine(
     asset_dir: Path,
     engine: str,
@@ -436,7 +650,7 @@ def export_for_engine(
     ppu: int = 32,
     res_prefix: str = "res://",
 ) -> dict[str, Path]:
-    """Unified dispatcher for Godot 4 and Unity exports (auto-detects spritesheet vs tileset)."""
+    """Unified dispatcher for Godot 4, Unity, and Unreal Engine 5 Paper2D exports."""
     eng = engine.lower().strip()
     asset_dir = asset_dir.resolve()
     is_tileset = (asset_dir.is_dir() and bool(list(asset_dir.glob("*_tileset.png")))) or (
@@ -449,5 +663,7 @@ def export_for_engine(
         return export_godot_spriteframes(asset_dir, out_dir=out_dir, res_prefix=res_prefix)
     if eng == "unity":
         return export_unity_sprite_meta(asset_dir, out_dir=out_dir, ppu=ppu)
+    if eng in ("unreal", "ue", "ue5", "paper2d"):
+        return export_unreal_paper2d(asset_dir, out_dir=out_dir)
 
-    raise ValueError(f"Unsupported engine '{engine}'. Supported: godot, unity")
+    raise ValueError(f"Unsupported engine '{engine}'. Supported: godot, unity, unreal")

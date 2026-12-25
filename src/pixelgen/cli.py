@@ -225,10 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--out", type=Path, default=None, help="Optional output .html path")
     pl.add_argument("--open", dest="open_browser", action="store_true", help="Open sandbox.html in default browser")
 
-    # --- export (native Godot 4 .tres / Unity .png.meta exporter) ---
-    exp = sub.add_parser("export", help="Export any spritesheet or tileset directly into Godot 4 (.tres) or Unity (.png.meta)")
+    # --- export (native Godot 4 .tres / Unity .png.meta / Unreal Engine 5 Paper2D exporter) ---
+    exp = sub.add_parser("export", help="Export any spritesheet or tileset directly into Godot 4, Unity, or Unreal Engine 5 (Paper2D)")
     exp.add_argument("asset_dir", type=Path, help="Exported character, prop, or tileset directory")
-    exp.add_argument("--engine", choices=("godot", "unity"), required=True, help="Target game engine")
+    exp.add_argument("--engine", choices=("godot", "unity", "unreal"), required=True, help="Target game engine")
     exp.add_argument("--out-dir", type=Path, default=None, help="Output folder (default: <asset_dir>/<engine>)")
     exp.add_argument("--ppu", type=int, default=32, help="Unity Pixels Per Unit (default: 32)")
     exp.add_argument("--res-prefix", default="res://", help="Godot resource path prefix (default: res://)")
