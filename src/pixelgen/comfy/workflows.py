@@ -151,21 +151,13 @@ def build_sdxl_hero_workflow(
     style = style_preset or load_style_preset(style_name)
     actual_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
 
-    positive = (
-        f"{style.prompt_prefix}one single solo full-body character of {prompt}, "
-        f"standing centered alone on pure solid white background, {style.prompt_suffix}"
-    )
+    positive = f"{style.prompt_prefix}single full body game character sprite of {prompt}, {style.prompt_suffix}"
     unarmed_neg = (
         "weapon, sword, axe, battleaxe, shield, spear, staff, hammer, dagger, holding object, "
         if "unarmed" in prompt.lower()
         else ""
     )
-    anti_sheet_neg = (
-        "sprite sheet, character sheet, equipment sheet, inventory icons, multiple characters, "
-        "multiple poses, multiple views, turnaround, collage, grid, floating weapons, floating shields, "
-        "floating armor, separate items, item pack, "
-    )
-    negative = f"{unarmed_neg}{anti_sheet_neg}{style.negative_prompt}"
+    negative = f"{unarmed_neg}{style.negative_prompt}"
 
     workflow: dict[str, dict] = {}
     model_ref, clip_ref, vae_ref = _attach_checkpoint_and_loras(workflow, style)

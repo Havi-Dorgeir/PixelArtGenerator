@@ -148,7 +148,7 @@ def remove_background_semantic(rgba: np.ndarray, model_name: str = "isnet-genera
     # Safety fallback: if rembg mistakenly wipes >99.5% of the canvas (empty mask),
     # fall back to border Oklab flood-fill so we never silently export a completely blank sprite!
     if int(np.sum(mask)) < max(16, int(mask.size * 0.003)):
-        return remove_background_flood(rgba, tolerance=0.06)
+        return remove_background_border_flood(rgba, tolerance_oklab=0.06)
 
     mask = _restore_enclosed_non_bg_holes(rgba, mask)
     result = rgba.copy()
