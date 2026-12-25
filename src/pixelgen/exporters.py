@@ -39,6 +39,25 @@ def _deterministic_guid(seed_text: str) -> str:
     return hashlib.md5(seed_text.encode("utf-8")).hexdigest()
 
 
+def _copy_companion_normal(src_dir: Path, dest_dir: Path, asset_name: str) -> Path | None:
+    """Copy a companion *_normal.png from src_dir to dest_dir if present."""
+    candidates = [
+        src_dir / f"{asset_name}_normal.png",
+        src_dir / f"{asset_name}_sheet_normal.png",
+        src_dir / f"{asset_name}_tileset_normal.png",
+    ]
+    normal_src: Path | None = next((p for p in candidates if p.is_file()), None)
+    if normal_src is None and src_dir.is_dir():
+        found = sorted(src_dir.glob("*_normal.png"))
+        normal_src = found[0] if found else None
+    if normal_src is None:
+        return None
+    dst_normal = dest_dir / normal_src.name
+    if normal_src.resolve() != dst_normal.resolve():
+        shutil.copy2(normal_src, dst_normal)
+    return dst_normal
+
+
 def _parse_sprite_asset(asset_dir: Path) -> tuple[str, Path, list[dict], list[dict], list[dict] | None]:
     """Return (asset_name, sheet_png_path, frame_rects, tags, sockets)."""
     asset_dir = asset_dir.resolve()
@@ -170,6 +189,9 @@ def export_godot_spriteframes(
     tres_path.write_text("\n".join(lines), encoding="utf-8")
 
     result: dict[str, Path] = {"tres": tres_path, "texture": dst_png}
+    dst_normal = _copy_companion_normal(sheet_path.parent, dest_dir, asset_name)
+    if dst_normal is not None:
+        result["normal_map"] = dst_normal
     if sockets is not None:
         sock_path = dest_dir / f"{asset_name}_sockets.json"
         sock_path.write_text(json.dumps({"asset": asset_name, "sockets": sockets}, indent=2), encoding="utf-8")
@@ -241,7 +263,11 @@ def export_godot_tileset(
 
     tres_path = dest_dir / f"{asset_name}_tileset.tres"
     tres_path.write_text("\n".join(lines), encoding="utf-8")
-    return {"tres": tres_path, "texture": dst_png}
+    result: dict[str, Path] = {"tres": tres_path, "texture": dst_png}
+    dst_normal = _copy_companion_normal(tileset_dir, dest_dir, asset_name)
+    if dst_normal is not None:
+        result["normal_map"] = dst_normal
+    return result
 
 
 def export_unity_sprite_meta(
@@ -421,6 +447,9 @@ def export_unity_sprite_meta(
     meta_path.write_text("\n".join(meta_lines), encoding="utf-8")
 
     result: dict[str, Path] = {"meta": meta_path, "texture": dst_png}
+    dst_normal = _copy_companion_normal(png_path.parent, dest_dir, asset_name)
+    if dst_normal is not None:
+        result["normal_map"] = dst_normal
     if sockets is not None:
         sock_path = dest_dir / f"{asset_name}_sockets.json"
         sock_path.write_text(json.dumps({"asset": asset_name, "sockets": sockets}, indent=2), encoding="utf-8")
@@ -462,6 +491,29 @@ def export_unreal_paper2d(
         dst_png = dest_dir / png_path.name
         if png_path.resolve() != dst_png.resolve():
             shutil.copy2(png_path, dst_png)
+        dst_normal = _copy_companion_normal(png_path.parent, dest_dir, asset_name)
+        normal_block = ""
+        if dst_normal is not None:
+            normal_block = f'''
+    norm_task = unreal.AssetImportTask()
+    norm_task.filename = r"{dst_normal.as_posix()}"
+    norm_task.destination_path = DEST_PATH
+    norm_task.destination_name = "T_{asset_name}_Normal"
+    norm_task.automated = True
+    norm_task.replace_existing = True
+    norm_task.save = True
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([norm_task])
+
+    norm_tex = unreal.EditorAssetLibrary.load_asset(f"{{DEST_PATH}}/T_{asset_name}_Normal")
+    if norm_tex:
+        norm_tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+        norm_tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        norm_tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        norm_tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PIXELS2D)
+        norm_tex.set_editor_property("never_stream", True)
+        unreal.EditorAssetLibrary.save_loaded_asset(norm_tex)
+        unreal.log(f"[PixelGen] Imported Paper2D Normal Map: {{DEST_PATH}}/T_{asset_name}_Normal")
+'''
 
         py_script = f'''"""Auto-generated UE5 Paper2D TileSet importer for '{asset_name}'.
 Run inside Unreal Editor Output Log:
@@ -501,13 +553,16 @@ def run():
             tileset.set_editor_property("tile_size", unreal.IntPoint(TILE_SIZE, TILE_SIZE))
             unreal.EditorAssetLibrary.save_loaded_asset(tileset)
             unreal.log(f"[PixelGen] Imported Paper2D TileSet: {{DEST_PATH}}/TS_{asset_name}")
-
+{normal_block}
 if __name__ == "__main__":
     run()
 '''
         py_path = dest_dir / "import_to_ue5.py"
         py_path.write_text(py_script, encoding="utf-8")
-        return {"ue5_script": py_path, "texture": dst_png}
+        result_ts: dict[str, Path] = {"ue5_script": py_path, "texture": dst_png}
+        if dst_normal is not None:
+            result_ts["normal_map"] = dst_normal
+        return result_ts
 
     # Character / Animated Prop spritesheet
     asset_name, png_path, frames, tags, sockets = _parse_sprite_asset(asset_dir)
@@ -518,6 +573,7 @@ if __name__ == "__main__":
     dst_png = dest_dir / png_path.name
     if png_path.resolve() != dst_png.resolve():
         shutil.copy2(png_path, dst_png)
+    dst_normal = _copy_companion_normal(png_path.parent, dest_dir, asset_name)
 
     # 1. Native UE5 Paper2D `.paper2dsprites` JSON (TexturePacker JSON Hash format supported by UE5 PaperSpriteSheetImporter)
     frame_names: dict[int, str] = {}
@@ -562,6 +618,29 @@ if __name__ == "__main__":
 
     # 2. Ready-to-run UE5 Editor Python script (imports .paper2dsprites, sets Pixel2D texture flags, builds all UPaperFlipbooks)
     tags_json = json.dumps(tag_specs, indent=2)
+    normal_block = ""
+    if dst_normal is not None:
+        normal_block = f'''
+    # Import companion pixel-art normal map with TC_NORMALMAP + Nearest + No Mipmaps
+    norm_task = unreal.AssetImportTask()
+    norm_task.filename = r"{dst_normal.as_posix()}"
+    norm_task.destination_path = DEST_PATH
+    norm_task.destination_name = "T_{asset_name}_Normal"
+    norm_task.automated = True
+    norm_task.replace_existing = True
+    norm_task.save = True
+    tools.import_asset_tasks([norm_task])
+
+    norm_tex = unreal.EditorAssetLibrary.load_asset(f"{{DEST_PATH}}/T_{asset_name}_Normal")
+    if norm_tex:
+        norm_tex.set_editor_property("filter", unreal.TextureFilter.TF_NEAREST)
+        norm_tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+        norm_tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        norm_tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PIXELS2D)
+        norm_tex.set_editor_property("never_stream", True)
+        unreal.EditorAssetLibrary.save_loaded_asset(norm_tex)
+        unreal.log(f"[PixelGen] Imported Paper2D Normal Map: {{DEST_PATH}}/T_{asset_name}_Normal")
+'''
     py_script = f'''"""Auto-generated UE5 Paper2D SpriteSheet + Flipbook importer for '{asset_name}'.
 Run inside Unreal Editor Output Log:
     py "{dest_dir.as_posix()}/import_to_ue5.py"
@@ -592,7 +671,7 @@ def run():
             obj.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PIXELS2D)
             obj.set_editor_property("never_stream", True)
             unreal.EditorAssetLibrary.save_loaded_asset(obj)
-
+{normal_block}
     # Index imported UPaperSprite assets by short name
     sprites_by_name = {{}}
     for asset_path in unreal.EditorAssetLibrary.list_assets(DEST_PATH, recursive=True):
@@ -635,6 +714,8 @@ if __name__ == "__main__":
         "ue5_script": py_path,
         "texture": dst_png,
     }
+    if dst_normal is not None:
+        result["normal_map"] = dst_normal
     if sockets is not None:
         sock_path = dest_dir / f"{asset_name}_sockets.json"
         sock_path.write_text(json.dumps({"asset": asset_name, "sockets": sockets}, indent=2), encoding="utf-8")

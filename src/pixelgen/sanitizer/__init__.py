@@ -1,12 +1,14 @@
 """Deterministic pixel-art sanitization engine."""
 
 from .animator import (
+    animate_bounce,
     animate_death,
     animate_fireflies,
     animate_flame,
     animate_float,
     animate_hit,
     animate_idle,
+    animate_pulse,
     animate_sway,
     animate_walk_4dir,
     animate_walk_8dir,
@@ -24,6 +26,7 @@ from .color import (
 )
 from .combat import animate_combat_4dir
 from .engine import sanitize_frames, sanitize_spritesheet, slice_spritesheet
+from .normals import generate_normal_map_for_image, generate_pixel_normal_map
 from .sockets import (
     HandSocket,
     composite_weapon_on_frames,
@@ -40,6 +43,7 @@ from .tileset import (
 
 __all__ = [
     "HandSocket",
+    "animate_bounce",
     "animate_combat_4dir",
     "animate_death",
     "animate_fireflies",
@@ -47,6 +51,7 @@ __all__ = [
     "animate_float",
     "animate_hit",
     "animate_idle",
+    "animate_pulse",
     "animate_sway",
     "animate_walk_4dir",
     "animate_walk_8dir",
@@ -60,6 +65,8 @@ __all__ = [
     "detect_hand_sockets",
     "detect_weapon_grip",
     "extract_adaptive_palette",
+    "generate_normal_map_for_image",
+    "generate_pixel_normal_map",
     "half_offset_wrap",
     "load_palette",
     "quantize_to_palette",

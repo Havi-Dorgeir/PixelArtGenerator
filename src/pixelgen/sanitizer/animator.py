@@ -889,6 +889,140 @@ def animate_water(
     return frames
 
 
+def animate_bounce(
+    base_sprite: Image.Image,
+    n_frames: int = 6,
+) -> list[Image.Image]:
+    """Generate a pure-integer squash-and-stretch bounce loop anchored to the bottom baseline.
+
+    Uses nearest-neighbor integer scaling strictly from `base_sprite` pixels (zero off-palette
+    colors, strict binary alpha) for slimes, blobs, pets, and elastic props.
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    h, w = arr.shape[:2]
+    fg = arr[..., 3] >= 128
+    if not np.any(fg):
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    clean = np.zeros_like(arr)
+    clean[fg, :3] = arr[fg, :3]
+    clean[fg, 3] = 255
+
+    ys, xs = np.nonzero(fg)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    spr_h = max(1, y1 - y0)
+    spr_w = max(1, x1 - x0)
+
+    crop_img = Image.fromarray(clean[y0:y1, x0:x1], mode="RGBA")
+    sx = max(1, min(4, int(round(spr_w * 0.06))))
+    sy = max(1, min(4, int(round(spr_h * 0.06))))
+    jump = min(y0, max(2, int(round(spr_h * 0.08)))) if y0 > 0 else 0
+    half_jump = max(1, jump // 2) if jump > 0 else 0
+    half_sx = max(1, sx // 2)
+    half_sy = max(1, sy // 2)
+
+    # 6-keyframe cycle: Neutral -> Squash -> Launch Stretch -> Apex Jump -> Fall Stretch -> Land Squash
+    keyframes = (
+        (0, 0, 0),
+        (sx, -sy, 0),
+        (-sx, sy, -half_jump),
+        (0, 0, -jump),
+        (-half_sx, half_sy, -half_jump),
+        (sx, -sy, 0),
+    )
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        k_idx = f_idx if n_frames == 6 else (int(round(f_idx * len(keyframes) / max(1, n_frames))) % len(keyframes))
+        dw, dh, dy = keyframes[k_idx]
+
+        new_w = max(1, min(w, spr_w + dw))
+        new_h = max(1, min(h, spr_h + dh))
+        resized = np.asarray(
+            crop_img.resize((new_w, new_h), resample=Image.Resampling.NEAREST),
+            dtype=np.uint8,
+        )
+
+        # Anchor bottom baseline to y1 + dy (clamped safely inside canvas)
+        dst_y1 = max(new_h, min(h, y1 + dy))
+        dst_y0 = dst_y1 - new_h
+        dst_x0 = max(0, min(w - new_w, (x0 + x1 - new_w) // 2))
+        dst_x1 = dst_x0 + new_w
+
+        canvas = np.zeros_like(arr)
+        canvas[dst_y0:dst_y1, dst_x0:dst_x1] = resized
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
+def animate_pulse(
+    base_sprite: Image.Image,
+    n_frames: int = 6,
+) -> list[Image.Image]:
+    """Generate a smooth luminance glow pulse loop for magic runes, crystals, altars, and portals.
+
+    Samples the brightest existing color in `base_sprite` and shifts upper-luminance interior
+    pixels smoothly toward it on peak frames, strictly preserving silhouette alpha and existing
+    palette colors (zero off-palette colors).
+    """
+    arr = np.asarray(base_sprite.convert("RGBA"), dtype=np.uint8)
+    h, w = arr.shape[:2]
+    fg = arr[..., 3] >= 128
+    if not np.any(fg):
+        return [base_sprite.copy() for _ in range(n_frames)]
+
+    clean = np.zeros_like(arr)
+    clean[fg, :3] = arr[fg, :3]
+    clean[fg, 3] = 255
+
+    # Erode silhouette by 1px so outer outline stays frozen
+    fg_pad = np.pad(fg, 1, mode="constant", constant_values=False)
+    interior = fg & fg_pad[:-2, 1:-1] & fg_pad[2:, 1:-1] & fg_pad[1:-1, :-2] & fg_pad[1:-1, 2:]
+    if not np.any(interior):
+        interior = fg
+
+    # Build strict on-sprite palette in Oklab
+    pal = np.unique(clean[fg, :3], axis=0)
+    pal_ok = srgb_to_oklab(pal)
+    bright_idx = int(np.argmax(pal_ok[:, 0]))
+    bright_ok = pal_ok[bright_idx]
+    bright_rgb = pal[bright_idx]
+
+    src_ok = srgb_to_oklab(clean[..., :3])
+    int_lum = src_ok[interior, 0]
+    peak_cut = float(np.percentile(int_lum, 85))
+
+    frames: list[Image.Image] = []
+    for f_idx in range(n_frames):
+        theta = 2.0 * math.pi * f_idx / max(1, n_frames)
+        pulse_t = 0.5 - 0.5 * math.cos(theta)  # 0.0 -> 1.0 -> 0.0 closed loop
+        if pulse_t < 1e-4:
+            frames.append(Image.fromarray(clean.copy(), mode="RGBA"))
+            continue
+
+        canvas = clean.copy()
+        # Expand upper-luminance band smoothly as pulse_t rises
+        pct = max(35.0, 75.0 - 38.0 * pulse_t)
+        lum_thresh = float(np.percentile(int_lum, pct))
+        glow_mask = interior & (src_ok[..., 0] >= lum_thresh)
+        if np.any(glow_mask):
+            g_ok = src_ok[glow_mask]
+            blend = np.float32(0.75 * pulse_t)
+            target_ok = g_ok * (np.float32(1.0) - blend) + bright_ok[None, :] * blend
+            diff = target_ok[:, None, :] - pal_ok[None, :, :]
+            nearest = np.argmin(np.sum(diff * diff, axis=-1), axis=-1)
+            canvas[glow_mask, :3] = pal[nearest]
+
+        # On peak frames, push top-tier interior highlights directly to bright_rgb
+        if pulse_t >= 0.75:
+            core_mask = interior & (src_ok[..., 0] >= peak_cut)
+            canvas[core_mask, :3] = bright_rgb
+
+        frames.append(Image.fromarray(canvas, mode="RGBA"))
+    return frames
+
+
 def build_animation_suite(
     base_sprite: Image.Image,
     animations: list[str],
@@ -897,7 +1031,7 @@ def build_animation_suite(
     duration_ms: int = 150,
     side_view: bool = False,
 ) -> tuple[list[Image.Image], list[AnimationTag]]:
-    """Compose any combination of ['idle', 'walk', 'hit', 'death', 'flame', 'fireflies', 'sway', 'float', 'water']."""
+    """Compose any combination of ['idle', 'walk', 'hit', 'death', 'flame', 'fireflies', 'sway', 'float', 'water', 'bounce', 'pulse']."""
     all_frames: list[Image.Image] = []
     tags: list[AnimationTag] = []
 
@@ -935,10 +1069,16 @@ def build_animation_suite(
         elif key == "water":
             seq = animate_water(base_sprite, n_frames=6)
             dur = 180
+        elif key == "bounce":
+            seq = animate_bounce(base_sprite, n_frames=6)
+            dur = 120
+        elif key == "pulse":
+            seq = animate_pulse(base_sprite, n_frames=6)
+            dur = 140
         else:
             raise ValueError(
                 f"Unknown procedural animation '{anim_name}'. "
-                "Valid: idle, walk, hit, death, flame, fireflies, sway, float, water"
+                "Valid: idle, walk, hit, death, flame, fireflies, sway, float, water, bounce, pulse"
             )
 
         all_frames.extend(seq)
