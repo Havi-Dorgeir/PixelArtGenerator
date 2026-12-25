@@ -777,15 +777,25 @@
       <span>PIXELGEN FORGE</span>
     </div>
     <nav class="nav-tabs">
-      <button class="px-btn active" id="tabForge" onclick="switchTab('forge')">Forge</button>
-      <button class="px-btn" id="tabGallery" onclick="switchTab('gallery')">Gallery</button>
-      <button class="px-btn" id="tabSandbox" onclick="switchTab('sandbox')">Sandbox</button>
+      <button class="px-btn active" id="tabForge" data-i18n="tab_forge" onclick="switchTab('forge')">Forge</button>
+      <button class="px-btn" id="tabGallery" data-i18n="tab_gallery" onclick="switchTab('gallery')">Gallery</button>
+      <button class="px-btn" id="tabSandbox" data-i18n="tab_sandbox" onclick="switchTab('sandbox')">Sandbox</button>
     </nav>
     <div class="comfy-pill">
+      <select id="langSelect" onchange="setLanguage(this.value)" title="UI Language" style="width:auto; padding:2px 5px; font-size:10px; font-family:var(--font-px);">
+        <option value="en">EN</option>
+        <option value="uk">UK</option>
+        <option value="ru">RU</option>
+        <option value="es">ES</option>
+        <option value="de">DE</option>
+        <option value="fr">FR</option>
+        <option value="zh">中文</option>
+        <option value="ja">日本語</option>
+      </select>
       <button class="px-btn sm" id="btnThemeSettings" onclick="openThemeModal()" title="Themes &amp; Holiday Settings">❄ Theme</button>
       <span class="led" id="comfyLed"></span>
       <span id="comfyStatus">ComfyUI: checking...</span>
-      <button class="px-btn sm" onclick="freeVram()" title="Flush CUDA VRAM cache">Free VRAM</button>
+      <button class="px-btn sm" data-i18n="btn_free_vram" onclick="freeVram()" title="Flush CUDA VRAM cache">Free VRAM</button>
     </div>
   </header>
 
@@ -794,12 +804,12 @@
     <!-- LEFT PANE: FORGE INSPECTOR (shown in Forge tab) -->
     <section class="pane bevel-out" id="forgePane">
       <div class="pane-title">
-        <span>RECIPE INSPECTOR</span>
+        <span data-i18n="pane_inspector">RECIPE INSPECTOR</span>
         <span id="modeBadge" class="badge">HERO</span>
       </div>
       <div class="pane-body">
         <div class="field">
-          <label>Generation Mode</label>
+          <label data-i18n="lbl_mode">Generation Mode</label>
           <div class="mode-grid" id="modeGrid">
             <button class="px-btn sm active" data-mode="hero">Hero</button>
             <button class="px-btn sm" data-mode="hero_4dir">4/8-Dir</button>
@@ -939,7 +949,7 @@
           <div class="chip-grid" id="animChips"></div>
         </div>
 
-        <button class="px-btn amber" id="btnGenerate" style="width:100%; padding:10px; margin-top:4px;" onclick="startGenerate()">
+        <button class="px-btn amber" id="btnGenerate" data-i18n="btn_forge" style="width:100%; padding:10px; margin-top:4px;" onclick="startGenerate()">
           ⚡ FORGE ASSET
         </button>
       </div>
@@ -948,14 +958,14 @@
     <!-- GALLERY LEFT PANE (shown in Gallery tab) -->
     <section class="pane bevel-out hidden" id="galleryPane">
       <div class="pane-title">
-        <span>OUTPUT LIBRARY</span>
-        <button class="px-btn sm" onclick="loadAssets()">Refresh</button>
+        <span data-i18n="pane_gallery">OUTPUT LIBRARY</span>
+        <button class="px-btn sm" data-i18n="btn_refresh" onclick="loadAssets()">Refresh</button>
       </div>
       <div class="gallery-controls">
-        <button class="px-btn sm active" data-filter="all" onclick="setGalleryFilter('all', this)">All</button>
-        <button class="px-btn sm" data-filter="character" onclick="setGalleryFilter('character', this)">Chars</button>
-        <button class="px-btn sm" data-filter="prop" onclick="setGalleryFilter('prop', this)">Props</button>
-        <button class="px-btn sm" data-filter="tileset" onclick="setGalleryFilter('tileset', this)">Tilesets</button>
+        <button class="px-btn sm active" data-filter="all" data-i18n="flt_all" onclick="setGalleryFilter('all', this)">All</button>
+        <button class="px-btn sm" data-filter="character" data-i18n="flt_chars" onclick="setGalleryFilter('character', this)">Chars</button>
+        <button class="px-btn sm" data-filter="prop" data-i18n="flt_props" onclick="setGalleryFilter('prop', this)">Props</button>
+        <button class="px-btn sm" data-filter="tileset" data-i18n="flt_tilesets" onclick="setGalleryFilter('tileset', this)">Tilesets</button>
         <input type="text" id="gallerySearch" placeholder="Search assets..." oninput="renderGallery()" style="max-width:190px; margin-left:auto;" />
       </div>
       <div class="gallery-grid" id="galleryGrid"></div>
@@ -963,21 +973,21 @@
 
     <!-- SANDBOX LEFT PANE (shown in Sandbox tab) -->
     <section class="pane bevel-out hidden" id="sandboxControlsPane">
-      <div class="pane-title"><span>ARENA SETUP</span></div>
+      <div class="pane-title"><span data-i18n="pane_arena">ARENA SETUP</span></div>
       <div class="pane-body">
         <div class="field">
-          <label>Playable Character</label>
+          <label data-i18n="lbl_sb_char">Playable Character</label>
           <select id="sbChar"></select>
         </div>
         <div class="field">
-          <label>Floor Tileset (Optional)</label>
+          <label data-i18n="lbl_sb_tileset">Floor Tileset (Optional)</label>
           <select id="sbTileset"></select>
         </div>
         <div class="field">
-          <label>Props Folder (Y-Sorted)</label>
+          <label data-i18n="lbl_sb_props">Props Folder (Y-Sorted)</label>
           <select id="sbProps"></select>
         </div>
-        <button class="px-btn teal" style="width:100%; padding:9px;" onclick="launchSandbox()">
+        <button class="px-btn teal" data-i18n="btn_launch_arena" style="width:100%; padding:9px;" onclick="launchSandbox()">
           ▶ LAUNCH ARENA
         </button>
         <div class="divider"></div>
@@ -1039,7 +1049,7 @@
 
     <!-- RIGHT PANE: ASSET INSPECTOR & ENGINE EXPORT (Forge + Gallery) -->
     <section class="pane bevel-out" id="exportPane">
-      <div class="pane-title"><span>ASSET &amp; EXPORT</span></div>
+      <div class="pane-title"><span data-i18n="pane_export">ASSET &amp; EXPORT</span></div>
       <div class="pane-body">
         <div class="bevel-in" style="padding:8px; line-height:1.55;" id="assetStats">
           <div style="color:var(--gold); font-family:var(--font-px); font-size:10px;">No Asset Selected</div>
@@ -1047,14 +1057,14 @@
         </div>
 
         <div class="field">
-          <label>Indexed Palette (Click Hex)</label>
+          <label data-i18n="lbl_palette">Indexed Palette (Click Hex)</label>
           <div class="swatch-grid bevel-in" id="swatchGrid"></div>
         </div>
 
         <div class="divider"></div>
 
         <div class="field">
-          <label>Quick Re-Rig (0 GPU)</label>
+          <label data-i18n="lbl_rerig">Quick Re-Rig (0 GPU)</label>
           <div class="field-row">
             <select id="rerigAnim">
               <option value="sway">sway (wind)</option>
@@ -1065,15 +1075,15 @@
               <option value="walk">walk (4f)</option>
               <option value="idle">idle (2f)</option>
             </select>
-            <button class="px-btn sm" onclick="applyRerig()">Apply</button>
+            <button class="px-btn sm" data-i18n="btn_apply" onclick="applyRerig()">Apply</button>
           </div>
-          <label class="check-row"><input type="checkbox" id="rerigIsolate" /> Isolate Primary</label>
+          <label class="check-row"><input type="checkbox" id="rerigIsolate" /> <span data-i18n="lbl_isolate">Isolate Primary</span></label>
         </div>
 
         <div class="divider"></div>
 
         <div class="field">
-          <label>Game Engine Export</label>
+          <label data-i18n="lbl_engine_export">Game Engine Export</label>
           <button class="px-btn amber" style="width:100%;" onclick="exportAsset('unreal')">Unreal 5 (Paper2D)</button>
           <button class="px-btn teal" style="width:100%; margin-top:4px;" onclick="exportAsset('godot')">Godot 4 (.tres)</button>
           <div class="field-row" style="margin-top:4px;">
@@ -1085,8 +1095,8 @@
         <div class="divider"></div>
 
         <div class="field" style="gap:5px;">
-          <button class="px-btn" style="width:100%;" onclick="sendToSandbox()">▶ Play in Sandbox</button>
-          <button class="px-btn" style="width:100%;" onclick="openFolder()">📁 Open Folder</button>
+          <button class="px-btn" data-i18n="btn_play_sandbox" style="width:100%;" onclick="sendToSandbox()">▶ Play in Sandbox</button>
+          <button class="px-btn" data-i18n="btn_open_folder" style="width:100%;" onclick="openFolder()">📁 Open Folder</button>
         </div>
       </div>
     </section>
@@ -1151,11 +1161,22 @@
 
       <label class="check-row">
         <input type="checkbox" id="fxToggle" onchange="onThemeSettingChange()" />
-        Seasonal Pixel Effects (2x2 snow / sparks / petals)
+        <span data-i18n="lbl_fx">Seasonal Pixel Effects (2x2 snow / sparks / petals)</span>
       </label>
 
+      <div class="divider"></div>
+
+      <div class="field">
+        <label data-i18n="lbl_custom_theme">Custom Theme (.json)</label>
+        <div class="field-row">
+          <button class="px-btn sm" data-i18n="btn_upload_theme" onclick="document.getElementById('themeFileInput').click()">⬆ Upload .json</button>
+          <button class="px-btn sm" data-i18n="btn_export_theme" onclick="downloadCurrentThemeJson()">⬇ Export Template</button>
+        </div>
+        <input type="file" id="themeFileInput" accept=".json,application/json" class="hidden" onchange="uploadCustomTheme(this)" />
+      </div>
+
       <div style="display:flex; justify-content:flex-end; margin-top:4px;">
-        <button class="px-btn teal" onclick="closeThemeModal()">Done</button>
+        <button class="px-btn teal" data-i18n="btn_done" onclick="closeThemeModal()">Done</button>
       </div>
     </div>
   </div>
@@ -1913,7 +1934,240 @@ function tickSeasonFx(ts) {
 }
 
 window.addEventListener('resize', initSeasonParticles);
+
+/* ---------- CUSTOM THEMES (UPLOAD & EXPORT TEMPLATE) ---------- */
+const CUSTOM_THEME_VARS = [
+  '--bg-desktop', '--panel', '--panel-hi', '--panel-lo', '--panel-edge',
+  '--well', '--well-hi', '--well-lo', '--text', '--text-dim',
+  '--teal', '--teal-hi', '--teal-lo', '--amber', '--amber-hi', '--amber-lo',
+  '--gold', '--btn-bg', '--btn-hover', '--btn-hi', '--btn-lo',
+  '--topbar-bg', '--title-bg', '--log-text',
+];
+
+function registerCustomTheme(theme) {
+  THEME_META[theme.id] = {
+    icon: theme.icon || '🎨',
+    name: theme.name || theme.id,
+    fx: theme.fx || 'none',
+    colors: theme.fx_colors || [],
+  };
+
+  let styleEl = document.getElementById('customThemeStyles');
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'customThemeStyles';
+    document.head.appendChild(styleEl);
+  }
+  const rules = Object.entries(theme.vars || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
+  styleEl.textContent += `\n:root[data-theme="${theme.id}"] {\n${rules}\n}\n`;
+
+  for (const selId of ['themeModeSelect', 'fallbackThemeSelect']) {
+    const sel = document.getElementById(selId);
+    if (sel && !sel.querySelector(`option[value="${theme.id}"]`)) {
+      const opt = document.createElement('option');
+      opt.value = theme.id;
+      opt.textContent = `${theme.icon || '🎨'} ${theme.name} (Custom)`;
+      sel.appendChild(opt);
+    }
+  }
+}
+
+async function loadCustomThemes() {
+  try {
+    const res = await fetch('/api/themes').then(r => r.json());
+    for (const t of (res.themes || [])) registerCustomTheme(t);
+    applyTheme();
+  } catch {}
+}
+
+async function uploadCustomTheme(inputEl) {
+  const file = inputEl.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const resp = await fetch('/api/themes', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Theme upload failed');
+    registerCustomTheme(data.theme);
+    themePrefs.mode = data.theme.id;
+    saveThemePrefs();
+    document.getElementById('themeModeSelect').value = data.theme.id;
+    applyTheme();
+    log(`> [THEME] Loaded custom theme '${data.theme.name}' (${data.theme.id}.json)`);
+    setStatus(`Theme loaded: ${data.theme.name}`);
+  } catch (err) {
+    log('> [THEME ERROR] ' + err.message);
+    setStatus('Theme error: ' + err.message);
+  }
+  inputEl.value = '';
+}
+
+function downloadCurrentThemeJson() {
+  const cs = getComputedStyle(document.documentElement);
+  const meta = THEME_META[activeThemeId] || { icon: '🎨', name: 'My Custom Theme', fx: 'none', colors: [] };
+  const vars = {};
+  for (const v of CUSTOM_THEME_VARS) {
+    const val = cs.getPropertyValue(v).trim();
+    if (val) vars[v] = val;
+  }
+  const doc = {
+    id: `custom_${activeThemeId}`,
+    name: `My ${meta.name}`,
+    icon: meta.icon,
+    fx: meta.fx,
+    fx_colors: meta.colors,
+    vars,
+  };
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${doc.id}.json`;
+  a.click();
+  setStatus(`Exported theme template: ${doc.id}.json`);
+}
+
+/* ---------- 8-LANGUAGE I18N ENGINE ---------- */
+const LANG_STORAGE_KEY = 'pixelgen_forge_lang_v1';
+
+const I18N = {
+  en: {
+    tab_forge: 'Forge', tab_gallery: 'Gallery', tab_sandbox: 'Sandbox',
+    btn_free_vram: 'Free VRAM', pane_inspector: 'RECIPE INSPECTOR', lbl_mode: 'Generation Mode',
+    btn_forge: '⚡ FORGE ASSET', pane_gallery: 'OUTPUT LIBRARY', btn_refresh: 'Refresh',
+    flt_all: 'All', flt_chars: 'Chars', flt_props: 'Props', flt_tilesets: 'Tilesets',
+    pane_arena: 'ARENA SETUP', lbl_sb_char: 'Playable Character', lbl_sb_tileset: 'Floor Tileset (Optional)',
+    lbl_sb_props: 'Props Folder (Y-Sorted)', btn_launch_arena: '▶ LAUNCH ARENA',
+    pane_export: 'ASSET & EXPORT', lbl_palette: 'Indexed Palette (Click Hex)',
+    lbl_rerig: 'Quick Re-Rig (0 GPU)', btn_apply: 'Apply', lbl_isolate: 'Isolate Primary',
+    lbl_engine_export: 'Game Engine Export', btn_play_sandbox: '▶ Play in Sandbox',
+    btn_open_folder: '📁 Open Folder', lbl_fx: 'Seasonal Pixel Effects (2x2 snow / sparks / petals)',
+    lbl_custom_theme: 'Custom Theme (.json)', btn_upload_theme: '⬆ Upload .json',
+    btn_export_theme: '⬇ Export Template', btn_done: 'Done',
+  },
+  uk: {
+    tab_forge: 'Кузня', tab_gallery: 'Галерея', tab_sandbox: 'Арена',
+    btn_free_vram: 'Очистити VRAM', pane_inspector: 'ІНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерації',
+    btn_forge: '⚡ ЗГЕНЕРУВАТИ', pane_gallery: 'БІБЛІОТЕКА АСЕТІВ', btn_refresh: 'Оновити',
+    flt_all: 'Усі', flt_chars: 'Персонажі', flt_props: 'Пропси', flt_tilesets: 'Тайлсети',
+    pane_arena: 'НАЛАШТУВАННЯ АРЕНИ', lbl_sb_char: 'Ігровий персонаж', lbl_sb_tileset: 'Тайлсет підлоги',
+    lbl_sb_props: 'Папка пропсів (Y-Sort)', btn_launch_arena: '▶ ЗАПУСТИТИ АРЕНУ',
+    pane_export: 'АСЕТ ТА ЕКСПОРТ', lbl_palette: 'Палітра (клік — Hex)',
+    lbl_rerig: 'Швидка анімація (0 GPU)', btn_apply: 'Додати', lbl_isolate: 'Ізолювати головний',
+    lbl_engine_export: 'Експорт у рушій', btn_play_sandbox: '▶ Тест на арені',
+    btn_open_folder: '📁 Відкрити папку', lbl_fx: 'Сезонні піксельні ефекти (сніг / іскри / пелюстки)',
+    lbl_custom_theme: 'Власна тема (.json)', btn_upload_theme: '⬆ Завантажити .json',
+    btn_export_theme: '⬇ Експорт шаблону', btn_done: 'Готово',
+  },
+  ru: {
+    tab_forge: 'Кузница', tab_gallery: 'Галерея', tab_sandbox: 'Песочница',
+    btn_free_vram: 'Сброс VRAM', pane_inspector: 'ИНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерации',
+    btn_forge: '⚡ СГЕНЕРИРОВАТЬ', pane_gallery: 'БИБЛИОТЕКА АССЕТОВ', btn_refresh: 'Обновить',
+    flt_all: 'Все', flt_chars: 'Персонажи', flt_props: 'Пропсы', flt_tilesets: 'Тайлсеты',
+    pane_arena: 'НАСТРОЙКА АРЕНЫ', lbl_sb_char: 'Игровой персонаж', lbl_sb_tileset: 'Тайлсет пола',
+    lbl_sb_props: 'Папка пропсов (Y-Sort)', btn_launch_arena: '▶ ЗАПУСТИТЬ АРЕНУ',
+    pane_export: 'АССЕТ И ЭКСПОРТ', lbl_palette: 'Палитра (клик — Hex)',
+    lbl_rerig: 'Быстрая анимация (0 GPU)', btn_apply: 'Применить', lbl_isolate: 'Изолировать главный',
+    lbl_engine_export: 'Экспорт в движок', btn_play_sandbox: '▶ Тест в песочнице',
+    btn_open_folder: '📁 Открыть папку', lbl_fx: 'Сезонные пиксельные эффекты (снег / искры / лепестки)',
+    lbl_custom_theme: 'Своя тема (.json)', btn_upload_theme: '⬆ Загрузить .json',
+    btn_export_theme: '⬇ Экспорт шаблона', btn_done: 'Готово',
+  },
+  es: {
+    tab_forge: 'Forja', tab_gallery: 'Galería', tab_sandbox: 'Arena',
+    btn_free_vram: 'Liberar VRAM', pane_inspector: 'INSPECTOR DE RECETA', lbl_mode: 'Modo de generación',
+    btn_forge: '⚡ FORJAR ASSET', pane_gallery: 'BIBLIOTECA', btn_refresh: 'Actualizar',
+    flt_all: 'Todos', flt_chars: 'Personajes', flt_props: 'Objetos', flt_tilesets: 'Tilesets',
+    pane_arena: 'CONFIGURAR ARENA', lbl_sb_char: 'Personaje jugable', lbl_sb_tileset: 'Tileset de suelo',
+    lbl_sb_props: 'Carpeta de props', btn_launch_arena: '▶ INICIAR ARENA',
+    pane_export: 'ASSET Y EXPORTAR', lbl_palette: 'Paleta (clic = Hex)',
+    lbl_rerig: 'Animación rápida (0 GPU)', btn_apply: 'Aplicar', lbl_isolate: 'Aislar principal',
+    lbl_engine_export: 'Exportar a motor', btn_play_sandbox: '▶ Probar en Arena',
+    btn_open_folder: '📁 Abrir carpeta', lbl_fx: 'Efectos píxel de temporada',
+    lbl_custom_theme: 'Tema personalizado (.json)', btn_upload_theme: '⬆ Subir .json',
+    btn_export_theme: '⬇ Exportar plantilla', btn_done: 'Listo',
+  },
+  de: {
+    tab_forge: 'Schmiede', tab_gallery: 'Galerie', tab_sandbox: 'Sandbox',
+    btn_free_vram: 'VRAM leeren', pane_inspector: 'REZEPT-INSPEKTOR', lbl_mode: 'Generierungsmodus',
+    btn_forge: '⚡ ASSET ERZEUGEN', pane_gallery: 'BIBLIOTHEK', btn_refresh: 'Aktualisieren',
+    flt_all: 'Alle', flt_chars: 'Charaktere', flt_props: 'Props', flt_tilesets: 'Tilesets',
+    pane_arena: 'ARENA-SETUP', lbl_sb_char: 'Spielfigur', lbl_sb_tileset: 'Boden-Tileset',
+    lbl_sb_props: 'Props-Ordner', btn_launch_arena: '▶ ARENA STARTEN',
+    pane_export: 'ASSET & EXPORT', lbl_palette: 'Palette (Klick = Hex)',
+    lbl_rerig: 'Schnell-Animation (0 GPU)', btn_apply: 'Anwenden', lbl_isolate: 'Hauptobjekt isolieren',
+    lbl_engine_export: 'Engine-Export', btn_play_sandbox: '▶ In Sandbox testen',
+    btn_open_folder: '📁 Ordner öffnen', lbl_fx: 'Saisonale Pixel-Effekte',
+    lbl_custom_theme: 'Eigenes Theme (.json)', btn_upload_theme: '⬆ .json laden',
+    btn_export_theme: '⬇ Vorlage exportieren', btn_done: 'Fertig',
+  },
+  fr: {
+    tab_forge: 'Forge', tab_gallery: 'Galerie', tab_sandbox: 'Arène',
+    btn_free_vram: 'Vider VRAM', pane_inspector: 'INSPECTEUR', lbl_mode: 'Mode de génération',
+    btn_forge: '⚡ FORGER ASSET', pane_gallery: 'BIBLIOTHÈQUE', btn_refresh: 'Actualiser',
+    flt_all: 'Tous', flt_chars: 'Persos', flt_props: 'Objets', flt_tilesets: 'Tilesets',
+    pane_arena: 'CONFIG ARÈNE', lbl_sb_char: 'Personnage jouable', lbl_sb_tileset: 'Tileset de sol',
+    lbl_sb_props: 'Dossier props', btn_launch_arena: '▶ LANCER ARÈNE',
+    pane_export: 'ASSET & EXPORT', lbl_palette: 'Palette (clic = Hex)',
+    lbl_rerig: 'Anim rapide (0 GPU)', btn_apply: 'Appliquer', lbl_isolate: 'Isoler principal',
+    lbl_engine_export: 'Export Moteur', btn_play_sandbox: '▶ Tester en Arène',
+    btn_open_folder: '📁 Ouvrir dossier', lbl_fx: 'Effets pixel saisonniers',
+    lbl_custom_theme: 'Thème perso (.json)', btn_upload_theme: '⬆ Importer .json',
+    btn_export_theme: '⬇ Exporter modèle', btn_done: 'Fermer',
+  },
+  zh: {
+    tab_forge: '锻造', tab_gallery: '图库', tab_sandbox: '沙盒',
+    btn_free_vram: '释放显存', pane_inspector: '生成配置', lbl_mode: '生成模式',
+    btn_forge: '⚡ 开始生成', pane_gallery: '资源库', btn_refresh: '刷新',
+    flt_all: '全部', flt_chars: '角色', flt_props: '道具', flt_tilesets: '瓦片集',
+    pane_arena: '沙盒设置', lbl_sb_char: '可控角色', lbl_sb_tileset: '地面瓦片集',
+    lbl_sb_props: '道具文件夹', btn_launch_arena: '▶ 启动沙盒',
+    pane_export: '资源与导出', lbl_palette: '调色板 (点击复制)',
+    lbl_rerig: '快速动画 (0 GPU)', btn_apply: '应用', lbl_isolate: '仅保留主体',
+    lbl_engine_export: '导出到游戏引擎', btn_play_sandbox: '▶ 在沙盒中试玩',
+    btn_open_folder: '📁 打开文件夹', lbl_fx: '节日像素粒子特效',
+    lbl_custom_theme: '自定义主题 (.json)', btn_upload_theme: '⬆ 上传 .json',
+    btn_export_theme: '⬇ 导出模板', btn_done: '完成',
+  },
+  ja: {
+    tab_forge: '生成', tab_gallery: 'ギャラリー', tab_sandbox: 'サンドボックス',
+    btn_free_vram: 'VRAM解放', pane_inspector: 'レシピ設定', lbl_mode: '生成モード',
+    btn_forge: '⚡ アセット生成', pane_gallery: 'アセット一覧', btn_refresh: '更新',
+    flt_all: 'すべて', flt_chars: 'キャラ', flt_props: '小物', flt_tilesets: 'タイル',
+    pane_arena: 'アリーナ設定', lbl_sb_char: '操作キャラ', lbl_sb_tileset: '床タイルセット',
+    lbl_sb_props: '小物フォルダ', btn_launch_arena: '▶ アリーナ起動',
+    pane_export: '詳細とエクスポート', lbl_palette: 'パレット (クリックでコピー)',
+    lbl_rerig: '簡易アニメ (0 GPU)', btn_apply: '適用', lbl_isolate: '主オブジェクト抽出',
+    lbl_engine_export: 'エンジン出力', btn_play_sandbox: '▶ サンドボックスで再生',
+    btn_open_folder: '📁 フォルダを開く', lbl_fx: '季節のピクセル演出',
+    lbl_custom_theme: 'カスタムテーマ (.json)', btn_upload_theme: '⬆ .json読込',
+    btn_export_theme: '⬇ テンプレート出力', btn_done: '完了',
+  },
+};
+
+function detectInitialLang() {
+  try {
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved && I18N[saved]) return saved;
+  } catch {}
+  const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  return I18N[nav] ? nav : 'en';
+}
+
+function setLanguage(lang) {
+  const code = I18N[lang] ? lang : 'en';
+  try { localStorage.setItem(LANG_STORAGE_KEY, code); } catch {}
+  document.getElementById('langSelect').value = code;
+  const dict = I18N[code];
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) el.textContent = dict[key];
+  });
+}
+
+setLanguage(detectInitialLang());
 applyTheme();
+loadCustomThemes();
 requestAnimationFrame(tickSeasonFx);
 init();
 </script>

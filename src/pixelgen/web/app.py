@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
 
 from pixelgen.comfy import ARCHETYPES, ComfyClient
-from pixelgen.config import PipelineConfig
+from pixelgen.config import PRESETS_DIR, PipelineConfig
 from pixelgen.models import BgRemoveMode, OutlineMode, PaletteMode, PaletteSpec
 from pixelgen.presets import list_style_presets
 from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
@@ -551,5 +551,59 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             os.startfile(str(target))  # type: ignore[attr-defined]
             return {"ok": True, "path": str(target)}
         return {"ok": False, "path": str(target)}
+
+    themes_dir = (PRESETS_DIR / "themes").resolve()
+    _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+    _ALLOWED_FX = {"none", "snow", "sparks", "stars", "petals"}
+
+    def _validate_theme_payload(raw: dict[str, Any]) -> dict[str, Any]:
+        tid = re.sub(r"[^a-zA-Z0-9_\-]+", "_", str(raw.get("id") or raw.get("name") or "custom").strip()).lower().strip("_")
+        if not tid:
+            raise HTTPException(status_code=400, detail="Theme must include a valid 'id' or 'name'")
+        name = str(raw.get("name") or tid).strip()[:40]
+        icon = str(raw.get("icon") or "🎨").strip()[:4]
+        fx = str(raw.get("fx") or "none").strip().lower()
+        if fx not in _ALLOWED_FX:
+            fx = "none"
+        raw_vars = raw.get("vars")
+        if not isinstance(raw_vars, dict) or not raw_vars:
+            raise HTTPException(status_code=400, detail="Theme JSON must include a non-empty 'vars' dict of CSS variables")
+        clean_vars: dict[str, str] = {}
+        for k, v in raw_vars.items():
+            if not isinstance(k, str) or not k.startswith("--") or not isinstance(v, str) or not _HEX_RE.match(v.strip()):
+                raise HTTPException(status_code=400, detail=f"Invalid CSS color variable '{k}': '{v}' (expected #RRGGBB)")
+            clean_vars[k] = v.strip()
+        fx_colors = [
+            c.strip()
+            for c in (raw.get("fx_colors") or [])
+            if isinstance(c, str) and _HEX_RE.match(c.strip())
+        ]
+        return {"id": tid, "name": name, "icon": icon, "fx": fx, "fx_colors": fx_colors, "vars": clean_vars}
+
+    @app.get("/api/themes")
+    def api_list_themes() -> dict[str, Any]:
+        custom_themes: list[dict[str, Any]] = []
+        if themes_dir.is_dir():
+            for tp in sorted(themes_dir.glob("*.json")):
+                try:
+                    data = json.loads(tp.read_text(encoding="utf-8"))
+                    custom_themes.append(_validate_theme_payload(data))
+                except Exception:
+                    continue
+        return {"themes": custom_themes}
+
+    @app.post("/api/themes")
+    async def api_upload_theme(file: UploadFile = File(...)) -> dict[str, Any]:
+        try:
+            payload = json.loads((await file.read()).decode("utf-8"))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid JSON file: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=400, detail="Theme JSON root must be an object")
+        theme = _validate_theme_payload(payload)
+        themes_dir.mkdir(parents=True, exist_ok=True)
+        save_path = themes_dir / f"{theme['id']}.json"
+        save_path.write_text(json.dumps(theme, indent=2, ensure_ascii=False), encoding="utf-8")
+        return {"ok": True, "theme": theme}
 
     return app

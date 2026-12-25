@@ -1,0 +1,33 @@
+{
+  "id": "cyber_dos",
+  "name": "Cyber DOS Phosphor",
+  "icon": "💾",
+  "fx": "stars",
+  "fx_colors": ["#4dff91", "#22b8cf", "#c3fae8"],
+  "vars": {
+    "--bg-desktop": "#0b1412",
+    "--panel": "#152622",
+    "--panel-hi": "#294d44",
+    "--panel-lo": "#0a1412",
+    "--panel-edge": "#040a08",
+    "--well": "#091210",
+    "--well-hi": "#1e3b34",
+    "--well-lo": "#040807",
+    "--text": "#d4fce4",
+    "--text-dim": "#7bb396",
+    "--teal": "#22b8cf",
+    "--teal-hi": "#66d9e8",
+    "--teal-lo": "#10606e",
+    "--amber": "#4dff91",
+    "--amber-hi": "#a3ffc7",
+    "--amber-lo": "#147a3c",
+    "--gold": "#69f0ae",
+    "--btn-bg": "#1d3630",
+    "--btn-hover": "#26473f",
+    "--btn-hi": "#39695d",
+    "--btn-lo": "#0e1c19",
+    "--topbar-bg": "#101f1b",
+    "--title-bg": "#10211d",
+    "--log-text": "#4dff91"
+  }
+}

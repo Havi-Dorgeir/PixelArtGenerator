@@ -1122,3 +1122,14 @@ def test_web_ui_fastapi_endpoints_and_path_traversal_guard(tmp_path: Path) -> No
     # Path traversal must be rejected (403 or 404)
     r_bad = client.get("/api/files/../../Windows/win.ini")
     assert r_bad.status_code in (400, 403, 404)
+
+    # Custom themes list + upload validation
+    r_themes = client.get("/api/themes")
+    assert r_themes.status_code == 200
+    assert any(t["id"] == "cyber_dos" for t in r_themes.json()["themes"])
+
+    r_invalid_theme = client.post(
+        "/api/themes",
+        files={"file": ("bad.json", json.dumps({"id": "bad", "vars": {"--bg-desktop": "javascript:alert(1)"}}).encode(), "application/json")},
+    )
+    assert r_invalid_theme.status_code == 400
