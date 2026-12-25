@@ -1,0 +1,19 @@
+name: pico8_retro
+description: "PICO-8 Classic 16-Color Fantasy Console"
+checkpoint: sd_xl_base_1.0.safetensors
+lora: pixel-art-xl.safetensors
+lora_strength: 0.90
+steps: 22
+cfg: 7.0
+sampler: dpmpp_2m
+scheduler: karras
+width: 1024
+height: 1024
+prompt_prefix: "retro 8-bit pico-8 fantasy console pixel art, bold vibrant primary colors, chunky readable pixel clusters, "
+negative_prompt: "blurry, smooth shading, gradients, photorealistic, 3d render, anti-aliased, soft shadows, watermark, text"
+default_outline: black
+default_palette:
+  mode: strict
+  base: pico8_16
+  max_colors: 16
+  dither: false

@@ -1051,6 +1051,11 @@ def build_animation_suite(
         elif key == "hit":
             seq = animate_hit(base_sprite, palette_rgb=palette_rgb)
             dur = 90
+        elif key == "attack":
+            from .sidescroller import animate_side_attack
+
+            seq = animate_side_attack(base_sprite, palette_rgb=palette_rgb, n_frames=4)
+            dur = 80
         elif key == "death":
             seq = animate_death(base_sprite, palette_rgb=palette_rgb)
             dur = 120

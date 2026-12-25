@@ -1,0 +1,19 @@
+name: gameboy_4color
+description: "Game Boy Classic 4-Shade Olive Green"
+checkpoint: sd_xl_base_1.0.safetensors
+lora: pixel-art-xl.safetensors
+lora_strength: 0.90
+steps: 22
+cfg: 7.0
+sampler: dpmpp_2m
+scheduler: karras
+width: 1024
+height: 1024
+prompt_prefix: "classic Game Boy 4-color monochrome pixel art, crisp high-contrast silhouettes, retro handheld sprite, "
+negative_prompt: "blurry, smooth gradients, photorealistic, 3d render, anti-aliased, watermark, text"
+default_outline: black
+default_palette:
+  mode: strict
+  base: gameboy_4
+  max_colors: 4
+  dither: true

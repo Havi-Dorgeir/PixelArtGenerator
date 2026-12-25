@@ -61,6 +61,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 AVAILABLE_ANIMATIONS = [
     "idle",
     "walk",
+    "attack",
     "hit",
     "death",
     "flame",

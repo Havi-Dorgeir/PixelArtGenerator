@@ -25,6 +25,7 @@
     --amber: #d97634;
     --amber-hi: #f8b373;
     --amber-lo: #7d3610;
+    --amber-text: #fff8ee;
     --gold: #f0c24b;
     --green: #6bc45a;
     --red: #d95050;
@@ -57,6 +58,7 @@
     --amber: #e6b843;
     --amber-hi: #ffe38a;
     --amber-lo: #855e14;
+    --amber-text: #141006;
     --gold: #ffe07d;
     --btn-bg: #2f4669;
     --btn-hover: #3b5882;
@@ -85,6 +87,7 @@
     --amber: #cf4444;
     --amber-hi: #f58282;
     --amber-lo: #731d1d;
+    --amber-text: #fff9f0;
     --gold: #f5ca56;
     --btn-bg: #31523f;
     --btn-hover: #3d664f;
@@ -141,6 +144,7 @@
     --amber: #f0bc38;
     --amber-hi: #ffe485;
     --amber-lo: #8c620b;
+    --amber-text: #1c0c04;
     --gold: #ffd859;
     --btn-bg: #66272e;
     --btn-hover: #7a3038;
@@ -169,6 +173,7 @@
     --amber: #e6ba45;
     --amber-hi: #ffe185;
     --amber-lo: #856110;
+    --amber-text: #141006;
     --gold: #f5d162;
     --btn-bg: #2a4166;
     --btn-hover: #355180;
@@ -197,6 +202,7 @@
     --amber: #e88ca8;
     --amber-hi: #ffc2d4;
     --amber-lo: #8c425a;
+    --amber-text: #1f0a12;
     --gold: #ffd4a3;
     --btn-bg: #5c4158;
     --btn-hover: #6e4f69;
@@ -309,13 +315,15 @@
 
   .px-btn.amber {
     background: var(--amber);
-    color: #1c0c04;
+    color: var(--amber-text, #fff8ee);
     font-weight: 700;
+    font-size: 11px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.55);
     box-shadow:
       inset 2px 2px 0 var(--amber-hi),
       inset -2px -2px 0 var(--amber-lo);
   }
-  .px-btn.amber:hover { background: #e88442; }
+  .px-btn.amber:hover { filter: brightness(1.08); }
 
   .px-btn.sm {
     font-size: 9px;
@@ -391,7 +399,7 @@
   /* Main 3-Pane Studio Workspace */
   .workspace {
     display: grid;
-    grid-template-columns: 332px 1fr 272px;
+    grid-template-columns: 300px 1fr 252px;
     gap: 6px;
     padding: 6px;
     min-height: 0;
@@ -1341,6 +1349,9 @@
           <label data-i18n="lbl_rerig">Quick Re-Rig (0 GPU)</label>
           <div class="field-row">
             <select id="rerigAnim">
+              <option value="attack">attack (4f slash)</option>
+              <option value="walk">walk (4f)</option>
+              <option value="idle">idle (2f)</option>
               <option value="sway">sway (wind)</option>
               <option value="float">float (bob)</option>
               <option value="flame">flame (fire)</option>
@@ -1348,8 +1359,6 @@
               <option value="water">water</option>
               <option value="bounce">bounce</option>
               <option value="pulse">pulse</option>
-              <option value="walk">walk (4f)</option>
-              <option value="idle">idle (2f)</option>
             </select>
             <button class="px-btn sm" data-i18n="btn_apply" onclick="applyRerig()">Apply</button>
           </div>
@@ -1563,9 +1572,22 @@ async function init() {
     st.textContent = 'ComfyUI: AUTO-START';
   }
 
-  // Style presets
+  // Style presets with clear human-readable labels
+  const PALETTE_LABELS = {
+    vampire_32: 'Vampire Gothic (32 colors)',
+    gothic_night_16: 'Gothic Night Stone & Pine (16)',
+    valhalla_24: 'AC Valhalla Nordic Slate (24)',
+    valhalla_forest_20: 'AC Valhalla Forest (20)',
+    valhalla_autumn_20: 'AC Valhalla Autumn (20)',
+    valhalla_frost_20: 'AC Valhalla Frost & Snow (20)',
+    pico8_16: 'PICO-8 Fantasy Console (16)',
+    cyberpunk_16: 'Cyberpunk Neon Sci-Fi (16)',
+    cozy_pastel_20: 'Cozy Pastel RPG (20)',
+    gameboy_4: 'Game Boy Classic (4)',
+    downwell_3: 'Downwell High-Contrast (3)',
+  };
   const styleOpts = metaRes.styles
-    .map(s => `<option value="${s.name}">${s.name}</option>`)
+    .map(s => `<option value="${s.name}" title="${s.name}">${s.description || s.name}</option>`)
     .join('');
   const fStyle = document.getElementById('fStyle');
   fStyle.innerHTML = styleOpts;
@@ -1577,8 +1599,10 @@ async function init() {
     }
   }
 
-  // Palette swap list & VFX/Parallax selectors
-  const palOpts = (metaRes.palettes || []).map(p => `<option value="${p}">${p}</option>`).join('');
+  // Palette swap list & VFX/Parallax selectors with clear labels
+  const palOpts = (metaRes.palettes || [])
+    .map(p => `<option value="${p}">${PALETTE_LABELS[p] || p}</option>`)
+    .join('');
   const recPal = document.getElementById('recolorPal');
   if (recPal && palOpts) recPal.innerHTML = palOpts;
   const vfxPal = document.getElementById('vfxPalette');

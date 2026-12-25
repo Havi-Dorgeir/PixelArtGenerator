@@ -1,0 +1,19 @@
+name: cozy_stardew
+description: "Cozy Pastel RPG / Farming Sim (Warm Sunlit)"
+checkpoint: sd_xl_base_1.0.safetensors
+lora: pixel-art-xl.safetensors
+lora_strength: 0.90
+steps: 24
+cfg: 7.0
+sampler: dpmpp_2m
+scheduler: karras
+width: 1024
+height: 1024
+prompt_prefix: "cozy sunlit 16-bit RPG pixel art, warm pastel Stardew Valley palette, charming crisp pixel clusters, soft warm outlines, "
+negative_prompt: "dark horror, gore, blurry, photorealistic, 3d render, gradients, anti-aliased, watermark, text"
+default_outline: smart
+default_palette:
+  mode: strict
+  base: cozy_pastel_20
+  max_colors: 20
+  dither: false
