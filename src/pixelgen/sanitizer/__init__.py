@@ -17,6 +17,7 @@ from .animator import (
     animate_water,
     build_animation_suite,
 )
+from .atlas import export_animated_gif, pack_master_atlas
 from .color import (
     extract_adaptive_palette,
     load_palette,
@@ -27,6 +28,7 @@ from .color import (
 from .combat import animate_combat_4dir
 from .engine import sanitize_frames, sanitize_spritesheet, slice_spritesheet
 from .normals import generate_normal_map_for_image, generate_pixel_normal_map
+from .parallax import generate_parallax_layers
 from .sockets import (
     HandSocket,
     composite_weapon_on_frames,
@@ -40,9 +42,11 @@ from .tileset import (
     render_tileset_demo_map,
     sanitize_tile_to_grid,
 )
+from .vfx import VFX_PRESETS, generate_vfx_frames
 
 __all__ = [
     "HandSocket",
+    "VFX_PRESETS",
     "animate_bounce",
     "animate_combat_4dir",
     "animate_death",
@@ -64,11 +68,15 @@ __all__ = [
     "composite_weapon_on_frames",
     "detect_hand_sockets",
     "detect_weapon_grip",
+    "export_animated_gif",
     "extract_adaptive_palette",
     "generate_normal_map_for_image",
+    "generate_parallax_layers",
     "generate_pixel_normal_map",
+    "generate_vfx_frames",
     "half_offset_wrap",
     "load_palette",
+    "pack_master_atlas",
     "quantize_to_palette",
     "render_tileset_demo_map",
     "resolve_palette",
