@@ -7,24 +7,28 @@ import io
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from PIL import Image
 
+from pixelgen.batch import run_batch
 from pixelgen.comfy import ARCHETYPES, ComfyClient
-from pixelgen.config import PALETTES_DIR, PRESETS_DIR, PipelineConfig
+from pixelgen.config import PALETTES_DIR, PRESETS_DIR, PROJECT_ROOT, PipelineConfig
 from pixelgen.models import BgRemoveMode, OutlineMode, PaletteMode, PaletteSpec
 from pixelgen.presets import list_style_presets
 from pixelgen.runner import AssetRecipe, PipelineRunner, RecipeMode
 from pixelgen.sandbox import build_playable_sandbox_html
+from pixelgen.sanitizer import generate_normal_map_for_image
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 AVAILABLE_ANIMATIONS = [
@@ -37,6 +41,8 @@ AVAILABLE_ANIMATIONS = [
     "sway",
     "float",
     "water",
+    "bounce",
+    "pulse",
 ]
 
 
@@ -105,8 +111,8 @@ def _scan_assets(output_dir: Path) -> list[dict[str, Any]]:
     # 1. Tilesets (*_tileset.png)
     for ts_png in sorted(output_dir.rglob("*_tileset.png")):
         parent = ts_png.parent
-        # Skip nested godot/unity export copies
-        if parent.name in ("godot", "unity") or parent in seen_dirs:
+        # Skip nested godot/unity/unreal export copies
+        if parent.name in ("godot", "unity", "unreal") or parent in seen_dirs:
             continue
         seen_dirs.add(parent)
         rel = parent.relative_to(output_dir).as_posix()
@@ -117,6 +123,14 @@ def _scan_assets(output_dir: Path) -> list[dict[str, Any]]:
         palette_hex = meta.get("palette_hex", [])
         demo_png = parent / f"{name}_demo_map_3x.png"
         prev_png = parent / f"{name}_tileset_preview_4x.png"
+        ts_raw_candidates = sorted(parent.glob("*_raw.png"))
+        ts_raw_url: str | None = None
+        if ts_raw_candidates:
+            ts_raw_url = _file_url(rel, ts_raw_candidates[0].name)
+        elif (parent / "views_raw" / "front_raw.png").is_file():
+            ts_raw_url = _file_url(rel + "/views_raw", "front_raw.png")
+        ts_norm_candidates = sorted(parent.glob("*_normal.png"))
+        ts_normal_url = _file_url(rel, ts_norm_candidates[0].name) if ts_norm_candidates else None
         items.append(
             {
                 "id": rel,
@@ -129,7 +143,9 @@ def _scan_assets(output_dir: Path) -> list[dict[str, Any]]:
                 "tags": [{"name": "tileset", "from": 0, "to": 0}],
                 "palette_hex": palette_hex[:32],
                 "has_sockets": False,
-                "has_raw": (parent / "base_seamless_raw.png").is_file(),
+                "has_raw": ts_raw_url is not None,
+                "raw_url": ts_raw_url,
+                "normal_url": ts_normal_url,
                 "sheet_url": _file_url(rel, ts_png.name),
                 "preview_url": _file_url(rel, demo_png.name if demo_png.is_file() else (prev_png.name if prev_png.is_file() else ts_png.name)),
                 "mtime": ts_png.stat().st_mtime,
@@ -139,7 +155,7 @@ def _scan_assets(output_dir: Path) -> list[dict[str, Any]]:
     # 2. Spritesheets (*_sheet.png)
     for sheet_png in sorted(output_dir.rglob("*_sheet.png")):
         parent = sheet_png.parent
-        if parent.name in ("godot", "unity") or parent in seen_dirs:
+        if parent.name in ("godot", "unity", "unreal") or parent in seen_dirs:
             continue
         seen_dirs.add(parent)
         rel = parent.relative_to(output_dir).as_posix()
@@ -219,7 +235,15 @@ def _scan_assets(output_dir: Path) -> list[dict[str, Any]]:
         kind = "prop" if is_prop else "character"
 
         raw_candidates = sorted(parent.glob("*_raw.png"))
-        has_raw = bool(raw_candidates) or (parent / "views_raw" / "front_raw.png").is_file()
+        raw_url: str | None = None
+        if raw_candidates:
+            raw_url = _file_url(rel, raw_candidates[0].name)
+        elif (parent / "views_raw" / "front_raw.png").is_file():
+            raw_url = _file_url(rel + "/views_raw", "front_raw.png")
+        has_raw = raw_url is not None
+
+        norm_candidates = sorted(parent.glob("*_normal.png"))
+        normal_url = _file_url(rel, norm_candidates[0].name) if norm_candidates else None
 
         items.append(
             {
@@ -235,6 +259,8 @@ def _scan_assets(output_dir: Path) -> list[dict[str, Any]]:
                 "palette_hex": palette_hex,
                 "has_sockets": has_sockets,
                 "has_raw": has_raw,
+                "raw_url": raw_url,
+                "normal_url": normal_url,
                 "sheet_url": _file_url(rel, sheet_png.name),
                 "preview_url": _file_url(rel, sheet_png.name),
                 "mtime": sheet_png.stat().st_mtime,
@@ -567,6 +593,231 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             os.startfile(str(target))  # type: ignore[attr-defined]
             return {"ok": True, "path": str(target)}
         return {"ok": False, "path": str(target)}
+
+    @app.post("/api/assets/rename")
+    def api_rename_asset(
+        rel_dir: str = Form(...),
+        new_name: str = Form(...),
+    ) -> dict[str, Any]:
+        clean_name = re.sub(r"[^a-zA-Z0-9_\-]+", "_", new_name.strip()).strip("_")
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Invalid new name")
+        src_dir = _safe_under(cfg.output_dir, rel_dir)
+        if not src_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Asset folder not found")
+        if src_dir == cfg.output_dir.resolve():
+            raise HTTPException(status_code=400, detail="Cannot rename root output directory")
+
+        dst_dir = src_dir.parent / clean_name
+        if dst_dir == src_dir:
+            return {
+                "ok": True,
+                "rel_dir": dst_dir.relative_to(cfg.output_dir.resolve()).as_posix(),
+                "name": clean_name,
+            }
+        if dst_dir.exists():
+            raise HTTPException(status_code=409, detail=f"Target '{clean_name}' already exists")
+
+        old_name = src_dir.name
+        src_dir.rename(dst_dir)
+
+        suffixes = [
+            "_sheet.png",
+            ".json",
+            "_tileset.png",
+            "_tileset.json",
+            "_normal.png",
+            ".aseprite",
+        ]
+        for suf in suffixes:
+            old_f = dst_dir / f"{old_name}{suf}"
+            new_f = dst_dir / f"{clean_name}{suf}"
+            if old_f.is_file() and not new_f.exists():
+                old_f.rename(new_f)
+
+        return {
+            "ok": True,
+            "rel_dir": dst_dir.relative_to(cfg.output_dir.resolve()).as_posix(),
+            "name": clean_name,
+        }
+
+    @app.delete("/api/assets")
+    def api_delete_asset(rel_dir: str = Query(...)) -> dict[str, Any]:
+        target = _safe_under(cfg.output_dir, rel_dir)
+        if target == cfg.output_dir.resolve() or not target.is_dir():
+            raise HTTPException(status_code=400, detail="Invalid asset directory")
+        shutil.rmtree(target)
+        return {"ok": True}
+
+    @app.get("/api/assets/{rel_dir:path}/download-zip")
+    def api_download_zip(rel_dir: str) -> StreamingResponse:
+        target = _safe_under(cfg.output_dir, rel_dir)
+        if not target.is_dir():
+            raise HTTPException(status_code=404, detail="Asset folder not found")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(target.rglob("*")):
+                if f.is_file():
+                    zf.write(f, f.relative_to(target).as_posix())
+        buf.seek(0)
+        return StreamingResponse(
+            buf,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{target.name}.zip"'},
+        )
+
+    @app.get("/api/manifests")
+    def api_manifests() -> dict[str, Any]:
+        manifests: list[dict[str, str]] = []
+        if PROJECT_ROOT.is_dir():
+            for p in sorted(PROJECT_ROOT.glob("*.yaml")):
+                if not p.is_file():
+                    continue
+                try:
+                    manifests.append({"name": p.name, "content": p.read_text(encoding="utf-8")})
+                except Exception:
+                    continue
+        return {"manifests": manifests}
+
+    @app.post("/api/batch")
+    def api_batch(
+        yaml_content: str = Form(...),
+        overwrite: bool = Form(False),
+    ) -> dict[str, Any]:
+        if not yaml_content.strip():
+            raise HTTPException(status_code=400, detail="YAML manifest content cannot be empty")
+        manifest_path = cfg.output_dir / f"_ui_batch_{uuid.uuid4().hex[:6]}.yaml"
+        manifest_path.write_text(yaml_content, encoding="utf-8")
+
+        job_id = uuid.uuid4().hex[:10]
+        state = _JobState(job_id=job_id, name=manifest_path.stem, mode="batch")
+        with jobs_lock:
+            jobs[job_id] = state
+
+        def _batch_worker() -> None:
+            cap = _LineCapture(state.logs, jobs_lock)
+            try:
+                with jobs_lock:
+                    state.logs.append(f"[BATCH] Starting queue ({manifest_path.name}, overwrite={overwrite})...")
+                with contextlib.redirect_stdout(cap), contextlib.redirect_stderr(cap):
+                    results = run_batch(
+                        manifest_path,
+                        config=cfg,
+                        skip_existing=not overwrite,
+                        auto_start_comfy=True,
+                        keep_comfy_alive=True,
+                    )
+                cap.flush()
+                last_rel: str | None = None
+                if results:
+                    try:
+                        last_rel = results[-1].sheet_png_path.parent.resolve().relative_to(cfg.output_dir.resolve()).as_posix()
+                    except Exception:
+                        last_rel = None
+                with jobs_lock:
+                    state.result_dir_rel = last_rel
+                    state.status = "done"
+                    state.finished_at = time.time()
+                    state.logs.append(f"[DONE] Batch finished ({len(results)} asset(s) processed).")
+            except Exception as exc:
+                cap.flush()
+                with jobs_lock:
+                    state.status = "error"
+                    state.error = f"{type(exc).__name__}: {exc}"
+                    state.finished_at = time.time()
+                    state.logs.append(f"[ERROR] {state.error}")
+
+        threading.Thread(target=_batch_worker, daemon=True).start()
+        return {"job_id": job_id}
+
+    @app.post("/api/normal-map")
+    def api_normal_map(
+        rel_dir: str = Form(...),
+        strength: float = Form(1.6),
+        bevel_radius: float = Form(4.0),
+    ) -> dict[str, Any]:
+        target_dir = _safe_under(cfg.output_dir, rel_dir)
+        if not target_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Asset folder not found")
+
+        sheets = sorted(target_dir.glob("*_sheet.png"))
+        tilesets = sorted(target_dir.glob("*_tileset.png"))
+        src_png = sheets[0] if sheets else (tilesets[0] if tilesets else None)
+        if src_png is None:
+            raise HTTPException(status_code=404, detail="No *_sheet.png or *_tileset.png found")
+
+        stem = src_png.stem
+        if stem.endswith("_sheet"):
+            base_name = stem[:-6]
+        elif stem.endswith("_tileset"):
+            base_name = stem[:-8]
+        else:
+            base_name = stem
+
+        with Image.open(src_png) as im:
+            rgba = im.convert("RGBA")
+        norm_img = generate_normal_map_for_image(rgba, strength=strength, bevel_radius=bevel_radius)
+        norm_path = target_dir / f"{base_name}_normal.png"
+        norm_img.save(norm_path)
+        return {
+            "ok": True,
+            "normal_url": _file_url(rel_dir, norm_path.name),
+            "path": str(norm_path),
+        }
+
+    @app.post("/api/assets/save-frame")
+    async def api_save_frame(
+        rel_dir: str = Form(...),
+        frame_index: int = Form(0),
+        file: UploadFile = File(...),
+    ) -> dict[str, Any]:
+        target_dir = _safe_under(cfg.output_dir, rel_dir)
+        if not target_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Asset folder not found")
+
+        sheets = sorted(target_dir.glob("*_sheet.png"))
+        if not sheets:
+            raise HTTPException(status_code=404, detail="No *_sheet.png found in asset folder")
+        sheet_png = sheets[0]
+        name = sheet_png.stem[:-6] if sheet_png.stem.endswith("_sheet") else sheet_png.stem
+
+        with Image.open(sheet_png) as im:
+            sheet = im.convert("RGBA")
+        sw, sh = sheet.size
+
+        atlas_json = target_dir / f"{name}.json"
+        if not atlas_json.is_file():
+            jsons = [
+                p for p in sorted(target_dir.glob("*.json"))
+                if p.name != "manifest.json" and not p.name.endswith("_sockets.json")
+            ]
+            atlas_json = jsons[0] if jsons else None
+
+        rx, ry, rw, rh = frame_index * sh, 0, sh, sh
+        if atlas_json and atlas_json.is_file():
+            try:
+                data = json.loads(atlas_json.read_text(encoding="utf-8"))
+                raw_frames = data.get("frames", [])
+                entries = list(raw_frames.values()) if isinstance(raw_frames, dict) else list(raw_frames)
+                if 0 <= frame_index < len(entries):
+                    r = entries[frame_index]["frame"]
+                    rx, ry, rw, rh = int(r["x"]), int(r["y"]), int(r["w"]), int(r["h"])
+            except Exception:
+                pass
+
+        raw_bytes = await file.read()
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as fim:
+                frame_img = fim.convert("RGBA")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid PNG upload: {exc}") from exc
+
+        if frame_img.size != (rw, rh):
+            frame_img = frame_img.resize((rw, rh), Image.Resampling.NEAREST)
+
+        sheet.paste(frame_img, (rx, ry))
+        sheet.save(sheet_png)
+        return {"ok": True}
 
     themes_dir = (PRESETS_DIR / "themes").resolve()
     _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")

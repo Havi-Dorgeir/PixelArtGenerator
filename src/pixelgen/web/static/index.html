@@ -406,6 +406,10 @@
     grid-template-columns: 280px 1fr;
   }
 
+  .workspace.batch-mode {
+    grid-template-columns: 440px 1fr;
+  }
+
   .pane {
     display: flex;
     flex-direction: column;
@@ -563,6 +567,9 @@
     border: 2px solid #120e17;
     box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
   }
+  #previewCanvas.fix-cursor {
+    cursor: crosshair;
+  }
 
   /* Aseprite-style Bottom Timeline */
   .timeline-bar {
@@ -654,6 +661,7 @@
     cursor: pointer;
   }
   .swatch:hover { outline: 2px solid var(--gold); z-index: 2; }
+  .swatch.active-brush { outline: 2px solid var(--gold); box-shadow: 0 0 0 1px #120e17; z-index: 3; }
 
   /* Gallery Grid */
   .gallery-controls {
@@ -779,6 +787,7 @@
     <nav class="nav-tabs">
       <button class="px-btn active" id="tabForge" data-i18n="tab_forge" onclick="switchTab('forge')">Forge</button>
       <button class="px-btn" id="tabGallery" data-i18n="tab_gallery" onclick="switchTab('gallery')">Gallery</button>
+      <button class="px-btn" id="tabBatch" data-i18n="tab_batch" onclick="switchTab('batch')">Batch</button>
       <button class="px-btn" id="tabSandbox" data-i18n="tab_sandbox" onclick="switchTab('sandbox')">Sandbox</button>
     </nav>
     <div class="comfy-pill">
@@ -971,6 +980,37 @@
       <div class="gallery-grid" id="galleryGrid"></div>
     </section>
 
+    <!-- BATCH LEFT PANE (shown in Batch tab) -->
+    <section class="pane bevel-out hidden" id="batchPane">
+      <div class="pane-title">
+        <span>BATCH MANIFEST QUEUE</span>
+        <button class="px-btn sm" onclick="loadManifests()">Refresh</button>
+      </div>
+      <div class="pane-body">
+        <div class="field">
+          <label>Project YAML Manifest</label>
+          <select id="batchManifestSelect" onchange="onBatchManifestSelect()"></select>
+        </div>
+        <div class="field" style="flex:1; min-height:0;">
+          <label>YAML Manifest Editor</label>
+          <textarea id="batchYaml" style="flex:1; min-height:240px; font-family:var(--font-mono); font-size:11px; white-space:pre;" placeholder="assets:\n  - name: slime\n    prompt: green fantasy slime"></textarea>
+        </div>
+        <label class="check-row"><input type="checkbox" id="batchOverwrite" /> Overwrite existing</label>
+        <button class="px-btn amber" id="btnRunBatch" style="width:100%; padding:10px;" onclick="startBatch()">
+          ⚡ RUN BATCH
+        </button>
+      </div>
+    </section>
+
+    <!-- BATCH RIGHT PANE (shown in Batch tab) -->
+    <section class="pane bevel-out hidden" id="batchLogPane">
+      <div class="pane-title">
+        <span>BATCH QUEUE CONSOLE</span>
+        <span id="batchJobBadge" class="badge">IDLE</span>
+      </div>
+      <div class="log-box bevel-in" id="batchLogBox" style="flex:1; height:auto;">&gt; Select a YAML manifest or paste custom YAML, then click RUN BATCH.</div>
+    </section>
+
     <!-- SANDBOX LEFT PANE (shown in Sandbox tab) -->
     <section class="pane bevel-out hidden" id="sandboxControlsPane">
       <div class="pane-title"><span data-i18n="pane_arena">ARENA SETUP</span></div>
@@ -1020,6 +1060,10 @@
         <button class="px-btn sm" id="bgDark" onclick="setStageBg('dark')">Dark</button>
         <button class="px-btn sm" id="bgLight" onclick="setStageBg('light')">Light</button>
         <button class="px-btn sm" id="btnGrid" onclick="toggleGrid()">Grid</button>
+        <button class="px-btn sm" id="btnCompare" data-i18n="btn_compare" onclick="toggleCompare()">Compare</button>
+        <button class="px-btn sm" id="btnLight" data-i18n="btn_light" onclick="toggleLight()">💡 Light</button>
+        <button class="px-btn sm" id="btnPixelFix" data-i18n="btn_fix" onclick="togglePixelFix()">✏ Fix</button>
+        <button class="px-btn sm amber hidden" id="btnSaveFrame" data-i18n="btn_save_frame" onclick="saveFixedFrame()">💾 Save</button>
       </div>
       <div class="canvas-stage bg-checker" id="canvasStage">
         <canvas id="previewCanvas" width="256" height="256"></canvas>
@@ -1072,12 +1116,20 @@
               <option value="flame">flame (fire)</option>
               <option value="fireflies">fireflies</option>
               <option value="water">water</option>
+              <option value="bounce">bounce</option>
+              <option value="pulse">pulse</option>
               <option value="walk">walk (4f)</option>
               <option value="idle">idle (2f)</option>
             </select>
             <button class="px-btn sm" data-i18n="btn_apply" onclick="applyRerig()">Apply</button>
           </div>
           <label class="check-row"><input type="checkbox" id="rerigIsolate" /> <span data-i18n="lbl_isolate">Isolate Primary</span></label>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <button class="px-btn teal" id="btnNormalMap" data-i18n="btn_normal_map" style="width:100%;" onclick="generateNormalMap()">Generate Normal Map (0 GPU)</button>
         </div>
 
         <div class="divider"></div>
@@ -1109,6 +1161,11 @@
         <div class="divider"></div>
 
         <div class="field" style="gap:5px;">
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:4px;">
+            <button class="px-btn sm" data-i18n="btn_zip" onclick="downloadZip()">⬇ ZIP</button>
+            <button class="px-btn sm" data-i18n="btn_rename" onclick="renameAsset()">✏ Rename</button>
+            <button class="px-btn sm" data-i18n="btn_delete" onclick="deleteAsset()">🗑 Delete</button>
+          </div>
           <button class="px-btn" data-i18n="btn_play_sandbox" style="width:100%;" onclick="sendToSandbox()">▶ Play in Sandbox</button>
           <button class="px-btn" data-i18n="btn_open_folder" style="width:100%;" onclick="openFolder()">📁 Open Folder</button>
         </div>
@@ -1203,17 +1260,30 @@ const state = {
   meta: null,
   assets: [],
   propDirs: [],
+  manifests: [],
   galleryFilter: 'all',
   selected: null,
   sheetImg: null,
+  rawImg: null,
+  normalImg: null,
   playing: true,
   showGrid: false,
+  compareMode: false,
+  lightMode: false,
+  lightPos: { x: 0.5, y: 0.35 },
+  pixelFixMode: false,
+  brushColor: null,
+  editData: null,
+  editUndo: [],
+  isDrawing: false,
+  drawButton: 0,
   curFrame: 0,
   curTagIdx: 0,
   lastTick: 0,
   selectedAnims: new Set(['walk']),
   uploadFile: null,
   activeJob: null,
+  batchJob: null,
 };
 
 function log(msg) {
@@ -1286,6 +1356,8 @@ async function init() {
 
   populateSelectors();
   renderGallery();
+  loadManifests();
+  setupViewportInteractions();
   if (state.assets.length > 0) {
     selectAsset(state.assets[0]);
   }
@@ -1314,20 +1386,28 @@ function toggleAnimChip(anim, btn) {
 function switchTab(tab) {
   state.tab = tab;
   const ws = document.getElementById('workspace');
-  ws.className = 'workspace' + (tab === 'gallery' ? ' gallery-mode' : tab === 'sandbox' ? ' sandbox-mode' : '');
+  ws.className = 'workspace' + (
+    tab === 'gallery' ? ' gallery-mode' :
+    tab === 'sandbox' ? ' sandbox-mode' :
+    tab === 'batch' ? ' batch-mode' : ''
+  );
 
   document.getElementById('tabForge').classList.toggle('active', tab === 'forge');
   document.getElementById('tabGallery').classList.toggle('active', tab === 'gallery');
+  document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
   document.getElementById('tabSandbox').classList.toggle('active', tab === 'sandbox');
 
   document.getElementById('forgePane').classList.toggle('hidden', tab !== 'forge');
   document.getElementById('viewportPane').classList.toggle('hidden', tab !== 'forge');
   document.getElementById('galleryPane').classList.toggle('hidden', tab !== 'gallery');
-  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox');
+  document.getElementById('batchPane').classList.toggle('hidden', tab !== 'batch');
+  document.getElementById('batchLogPane').classList.toggle('hidden', tab !== 'batch');
+  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox' || tab === 'batch');
   document.getElementById('sandboxControlsPane').classList.toggle('hidden', tab !== 'sandbox');
   document.getElementById('sandboxFramePane').classList.toggle('hidden', tab !== 'sandbox');
 
   if (tab === 'gallery') renderGallery();
+  if (tab === 'batch' && state.manifests.length === 0) loadManifests();
 }
 
 function setMode(mode) {
@@ -1431,6 +1511,11 @@ function selectAsset(asset) {
   state.selected = asset;
   state.curTagIdx = 0;
   state.curFrame = asset.tags?.[0]?.from ?? 0;
+  state.rawImg = null;
+  state.normalImg = null;
+  if (state.pixelFixMode) setPixelFixMode(false);
+  if (state.compareMode && !asset.raw_url) setCompareMode(false);
+  if (state.lightMode && !asset.normal_url) setLightMode(false);
 
   document.getElementById('vpTitle').textContent = asset.name.toUpperCase();
   document.getElementById('vpDims').textContent = `${asset.width}x${asset.height} · ${asset.frames}F`;
@@ -1444,15 +1529,15 @@ function selectAsset(asset) {
       Path: <b>output/${asset.rel_dir}</b><br/>
       Kind: <b>${asset.kind}</b> · ${asset.width}x${asset.height}px<br/>
       Frames: <b>${asset.frames}</b> · Tags: <b>${(asset.tags || []).length}</b><br/>
-      Sockets: <b>${asset.has_sockets ? 'YES' : 'NO'}</b>
+      Sockets: <b>${asset.has_sockets ? 'YES' : 'NO'}</b> · Normal: <b>${asset.normal_url ? 'YES' : 'NO'}</b>
     </div>`;
 
   // Palette swatches
-  const swGrid = document.getElementById('swatchGrid');
   const pals = asset.palette_hex || [];
-  swGrid.innerHTML = pals.length
-    ? pals.map(hex => `<div class="swatch" style="background:${hex};" title="${hex}" onclick="copyHex('${hex}')"></div>`).join('')
-    : '<div style="grid-column:1/-1; color:var(--text-dim); font-size:10px; padding:4px;">Palette embedded in PNG</div>';
+  if (pals.length && (!state.brushColor || !pals.includes(state.brushColor))) {
+    state.brushColor = pals[0];
+  }
+  renderSwatches();
 
   // Load sheet image
   const img = new Image();
@@ -1462,11 +1547,52 @@ function selectAsset(asset) {
     renderFrame();
   };
   img.src = (asset.kind === 'tileset' ? asset.preview_url : asset.sheet_url) + '?t=' + Date.now();
+
+  // Preload raw image for Compare mode if available
+  if (asset.raw_url) {
+    const rImg = new Image();
+    rImg.onload = () => {
+      if (state.selected && state.selected.id === asset.id) {
+        state.rawImg = rImg;
+        if (state.compareMode) renderFrame();
+      }
+    };
+    rImg.src = asset.raw_url + '?t=' + Date.now();
+  }
+
+  // Preload normal map for 2D Light mode if available
+  if (asset.normal_url) {
+    const nImg = new Image();
+    nImg.onload = () => {
+      if (state.selected && state.selected.id === asset.id) {
+        state.normalImg = nImg;
+        if (state.lightMode) renderFrame();
+      }
+    };
+    nImg.src = asset.normal_url + '?t=' + Date.now();
+  }
+}
+
+function renderSwatches() {
+  const swGrid = document.getElementById('swatchGrid');
+  const pals = state.selected?.palette_hex || [];
+  swGrid.innerHTML = pals.length
+    ? pals.map(hex => {
+        const activeCls = state.brushColor && state.brushColor.toLowerCase() === hex.toLowerCase() ? ' active-brush' : '';
+        return `<div class="swatch${activeCls}" style="background:${hex};" title="${hex}" onclick="pickSwatch('${hex}')"></div>`;
+      }).join('')
+    : '<div style="grid-column:1/-1; color:var(--text-dim); font-size:10px; padding:4px;">Palette embedded in PNG</div>';
+}
+
+function pickSwatch(hex) {
+  state.brushColor = hex;
+  renderSwatches();
+  navigator.clipboard?.writeText(hex);
+  setStatus(state.pixelFixMode ? `Brush color: ${hex}` : `Copied color ${hex}`);
 }
 
 function copyHex(hex) {
-  navigator.clipboard?.writeText(hex);
-  setStatus(`Copied color ${hex}`);
+  pickSwatch(hex);
 }
 
 /* ---------- VIEWPORT & TIMELINE ---------- */
@@ -1493,6 +1619,7 @@ function jumpFrame(idx) {
   state.curFrame = idx;
   state.playing = false;
   document.getElementById('btnPlayPause').textContent = '▶ Play';
+  if (state.pixelFixMode) initEditBuffer();
   buildTimeline();
   renderFrame();
 }
@@ -1501,11 +1628,13 @@ function selectTag() {
   state.curTagIdx = parseInt(document.getElementById('vpTagSelect').value, 10) || 0;
   const tag = state.selected?.tags?.[state.curTagIdx];
   if (tag) state.curFrame = tag.from;
+  if (state.pixelFixMode) initEditBuffer();
   buildTimeline();
   renderFrame();
 }
 
 function togglePlay() {
+  if (state.pixelFixMode) return;
   state.playing = !state.playing;
   document.getElementById('btnPlayPause').textContent = state.playing ? '❚❚ Pause' : '▶ Play';
 }
@@ -1524,6 +1653,278 @@ function toggleGrid() {
   renderFrame();
 }
 
+function setCompareMode(on) {
+  state.compareMode = on;
+  document.getElementById('btnCompare').classList.toggle('active', on);
+  renderFrame();
+}
+
+function toggleCompare() {
+  if (!state.selected) return;
+  if (!state.compareMode && !state.selected.raw_url) {
+    setStatus('No raw SDXL image available for this asset');
+    return;
+  }
+  if (!state.compareMode) {
+    if (state.lightMode) setLightMode(false);
+    if (state.pixelFixMode) setPixelFixMode(false);
+  }
+  setCompareMode(!state.compareMode);
+}
+
+function setLightMode(on) {
+  state.lightMode = on;
+  document.getElementById('btnLight').classList.toggle('active', on);
+  renderFrame();
+}
+
+function toggleLight() {
+  if (!state.selected) return;
+  if (!state.lightMode && !state.selected.normal_url) {
+    setStatus('No normal map yet — click Generate Normal Map (0 GPU) first');
+    return;
+  }
+  if (!state.lightMode) {
+    if (state.compareMode) setCompareMode(false);
+    if (state.pixelFixMode) setPixelFixMode(false);
+  }
+  setLightMode(!state.lightMode);
+}
+
+function setPixelFixMode(on) {
+  state.pixelFixMode = on;
+  document.getElementById('btnPixelFix').classList.toggle('active', on);
+  document.getElementById('btnSaveFrame').classList.toggle('hidden', !on);
+  document.getElementById('previewCanvas').classList.toggle('fix-cursor', on);
+  if (on) {
+    state.playing = false;
+    document.getElementById('btnPlayPause').textContent = '▶ Play';
+    if (state.compareMode) setCompareMode(false);
+    if (state.lightMode) setLightMode(false);
+    if (!state.brushColor) {
+      state.brushColor = (state.selected?.palette_hex && state.selected.palette_hex[0]) || '#ffffff';
+      renderSwatches();
+    }
+    initEditBuffer();
+    setStatus('Pixel Fix active: LMB paint · RMB erase · Alt+Click pick · Ctrl+Z undo');
+  } else {
+    state.editData = null;
+    state.editUndo = [];
+    state.isDrawing = false;
+  }
+  renderFrame();
+}
+
+function togglePixelFix() {
+  if (!state.selected || state.selected.kind === 'tileset' || !state.sheetImg) {
+    setStatus('Select a sprite asset to use Pixel Fix');
+    return;
+  }
+  setPixelFixMode(!state.pixelFixMode);
+}
+
+function _currentFrameRect() {
+  const a = state.selected;
+  const rects = a.frame_rects || [];
+  return rects[state.curFrame] || { x: state.curFrame * a.width, y: 0, w: a.width, h: a.height };
+}
+
+function initEditBuffer() {
+  const a = state.selected;
+  const img = state.sheetImg;
+  if (!a || !img || a.kind === 'tileset') return;
+  const r = _currentFrameRect();
+  const off = document.createElement('canvas');
+  off.width = r.w;
+  off.height = r.h;
+  const octx = off.getContext('2d');
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  state.editData = octx.getImageData(0, 0, r.w, r.h);
+  state.editUndo = [];
+}
+
+function _pushUndoSnapshot() {
+  if (!state.editData) return;
+  const copy = new ImageData(new Uint8ClampedArray(state.editData.data), state.editData.width, state.editData.height);
+  state.editUndo.push(copy);
+  if (state.editUndo.length > 40) state.editUndo.shift();
+}
+
+function undoPixelFix() {
+  if (!state.pixelFixMode || state.editUndo.length === 0) return;
+  state.editData = state.editUndo.pop();
+  renderFrame();
+  setStatus(`Undo (${state.editUndo.length} left)`);
+}
+
+function _hexToRgba(hex) {
+  const clean = (hex || '#ffffff').replace('#', '');
+  const n = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+
+function _rgbaToHex(r, g, b) {
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+function _canvasToPixelCoords(e) {
+  const canvas = document.getElementById('previewCanvas');
+  const rect = canvas.getBoundingClientRect();
+  const zoom = parseInt(document.getElementById('vpZoom').value, 10) || 4;
+  const px = Math.floor(((e.clientX - rect.left) * (canvas.width / rect.width)) / zoom);
+  const py = Math.floor(((e.clientY - rect.top) * (canvas.height / rect.height)) / zoom);
+  return { px, py };
+}
+
+function _applyFixPixel(px, py, erase) {
+  const ed = state.editData;
+  if (!ed || px < 0 || py < 0 || px >= ed.width || py >= ed.height) return;
+  const idx = (py * ed.width + px) * 4;
+  if (erase) {
+    ed.data[idx] = 0;
+    ed.data[idx + 1] = 0;
+    ed.data[idx + 2] = 0;
+    ed.data[idx + 3] = 0;
+  } else {
+    const [r, g, b, a] = _hexToRgba(state.brushColor || '#ffffff');
+    ed.data[idx] = r;
+    ed.data[idx + 1] = g;
+    ed.data[idx + 2] = b;
+    ed.data[idx + 3] = a;
+  }
+  renderFrame();
+}
+
+function setupViewportInteractions() {
+  const canvas = document.getElementById('previewCanvas');
+  canvas.addEventListener('contextmenu', (e) => {
+    if (state.pixelFixMode) e.preventDefault();
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (!state.pixelFixMode || !state.editData) return;
+    e.preventDefault();
+    const { px, py } = _canvasToPixelCoords(e);
+    if (e.altKey) {
+      const ed = state.editData;
+      if (px >= 0 && py >= 0 && px < ed.width && py < ed.height) {
+        const idx = (py * ed.width + px) * 4;
+        if (ed.data[idx + 3] > 0) {
+          const hex = _rgbaToHex(ed.data[idx], ed.data[idx + 1], ed.data[idx + 2]);
+          state.brushColor = hex;
+          renderSwatches();
+          setStatus(`Picked brush color ${hex}`);
+        }
+      }
+      return;
+    }
+    _pushUndoSnapshot();
+    state.isDrawing = true;
+    state.drawButton = e.button;
+    _applyFixPixel(px, py, e.button === 2);
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (state.lightMode && state.selected && state.normalImg) {
+      const rect = canvas.getBoundingClientRect();
+      state.lightPos.x = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      state.lightPos.y = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+      renderFrame();
+      return;
+    }
+    if (state.pixelFixMode && state.isDrawing && state.editData) {
+      const { px, py } = _canvasToPixelCoords(e);
+      _applyFixPixel(px, py, state.drawButton === 2);
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    state.isDrawing = false;
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (state.pixelFixMode && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undoPixelFix();
+    }
+  });
+}
+
+const _offDiffuse = document.createElement('canvas');
+const _offNormal = document.createElement('canvas');
+const _offOut = document.createElement('canvas');
+
+function _renderLitCanvas(ctx, canvas, diffImg, normImg, sx, sy, sw, sh, zoom) {
+  _offDiffuse.width = sw;
+  _offDiffuse.height = sh;
+  const dctx = _offDiffuse.getContext('2d');
+  dctx.imageSmoothingEnabled = false;
+  dctx.clearRect(0, 0, sw, sh);
+  dctx.drawImage(diffImg, sx, sy, sw, sh, 0, 0, sw, sh);
+  const diffData = dctx.getImageData(0, 0, sw, sh);
+
+  _offNormal.width = sw;
+  _offNormal.height = sh;
+  const nctx = _offNormal.getContext('2d');
+  nctx.imageSmoothingEnabled = false;
+  nctx.clearRect(0, 0, sw, sh);
+  nctx.drawImage(normImg, sx, sy, sw, sh, 0, 0, sw, sh);
+  const normData = nctx.getImageData(0, 0, sw, sh);
+
+  _offOut.width = sw;
+  _offOut.height = sh;
+  const octx = _offOut.getContext('2d');
+  const out = octx.createImageData(sw, sh);
+
+  const lx = state.lightPos.x * sw;
+  const ly = state.lightPos.y * sh;
+  const lz = Math.max(sw, sh) * 0.45;
+  const ambient = 0.25;
+  const torchIntensity = 0.95;
+
+  const dd = diffData.data;
+  const nd = normData.data;
+  const od = out.data;
+
+  for (let py = 0; py < sh; py++) {
+    for (let px = 0; px < sw; px++) {
+      const i = (py * sw + px) * 4;
+      const alpha = dd[i + 3];
+      if (alpha === 0) {
+        od[i + 3] = 0;
+        continue;
+      }
+      const nx = (nd[i] / 255) * 2 - 1;
+      const ny = (nd[i + 1] / 255) * 2 - 1;
+      const nz = (nd[i + 2] / 255) * 2 - 1;
+
+      const dx = lx - px;
+      const dy = py - ly; // OpenGL +Y up
+      const invLen = 1 / (Math.sqrt(dx * dx + dy * dy + lz * lz) || 1);
+      const ndotl = Math.max(0, nx * dx * invLen + ny * dy * invLen + nz * lz * invLen);
+      const lit = torchIntensity * ndotl;
+
+      od[i]     = Math.min(255, Math.round(dd[i]     * (ambient + lit * 1.0)));
+      od[i + 1] = Math.min(255, Math.round(dd[i + 1] * (ambient + lit * 0.92)));
+      od[i + 2] = Math.min(255, Math.round(dd[i + 2] * (ambient + lit * 0.78)));
+      od[i + 3] = alpha;
+    }
+  }
+  octx.putImageData(out, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(_offOut, 0, 0, canvas.width, canvas.height);
+
+  // Subtle torch reticle
+  const tx = state.lightPos.x * canvas.width;
+  const ty = state.lightPos.y * canvas.height;
+  ctx.fillStyle = '#ffe07d';
+  ctx.fillRect(Math.round(tx) - 2, Math.round(ty) - 2, 5, 5);
+  ctx.strokeStyle = '#120e17';
+  ctx.strokeRect(Math.round(tx) - 2.5, Math.round(ty) - 2.5, 6, 6);
+}
+
 function renderFrame() {
   const canvas = document.getElementById('previewCanvas');
   const ctx = canvas.getContext('2d');
@@ -1534,23 +1935,73 @@ function renderFrame() {
   const zoom = parseInt(document.getElementById('vpZoom').value, 10) || 4;
   if (a.kind === 'tileset') {
     const sc = Math.max(1, Math.floor(zoom / 2));
+    if (state.compareMode && state.rawImg) {
+      const paneW = img.width * sc;
+      const paneH = img.height * sc;
+      canvas.width = paneW * 2 + 4;
+      canvas.height = paneH;
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(state.rawImg, 0, 0, paneW, paneH);
+      ctx.fillStyle = '#120e17';
+      ctx.fillRect(paneW, 0, 4, paneH);
+      ctx.drawImage(img, paneW + 4, 0, paneW, paneH);
+      return;
+    }
     canvas.width = img.width * sc;
     canvas.height = img.height * sc;
+    if (state.lightMode && state.normalImg) {
+      _renderLitCanvas(ctx, canvas, img, state.normalImg, 0, 0, img.width, img.height, sc);
+      return;
+    }
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return;
   }
 
-  const rects = a.frame_rects || [];
-  const r = rects[state.curFrame] || { x: state.curFrame * a.width, y: 0, w: a.width, h: a.height };
+  const r = _currentFrameRect();
+  if (state.compareMode && state.rawImg) {
+    const paneW = r.w * zoom;
+    const paneH = r.h * zoom;
+    canvas.width = paneW * 2 + 4;
+    canvas.height = paneH;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(state.rawImg, 0, 0, paneW, paneH);
+    ctx.fillStyle = '#120e17';
+    ctx.fillRect(paneW, 0, 4, paneH);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, r.x, r.y, r.w, r.h, paneW + 4, 0, paneW, paneH);
+    ctx.fillStyle = 'rgba(18,14,23,0.78)';
+    ctx.fillRect(4, 4, 56, 15);
+    ctx.fillRect(paneW + 8, 4, 72, 15);
+    ctx.fillStyle = '#f0c24b';
+    ctx.font = 'bold 9px monospace';
+    ctx.fillText('RAW SDXL', 8, 15);
+    ctx.fillText('SANITIZED', paneW + 12, 15);
+    return;
+  }
+
   canvas.width = r.w * zoom;
   canvas.height = r.h * zoom;
+  if (state.lightMode && state.normalImg) {
+    _renderLitCanvas(ctx, canvas, img, state.normalImg, r.x, r.y, r.w, r.h, zoom);
+    return;
+  }
+
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, canvas.width, canvas.height);
+  if (state.pixelFixMode && state.editData) {
+    _offOut.width = state.editData.width;
+    _offOut.height = state.editData.height;
+    _offOut.getContext('2d').putImageData(state.editData, 0, 0);
+    ctx.drawImage(_offOut, 0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, canvas.width, canvas.height);
+  }
 
-  if (state.showGrid && zoom >= 4) {
+  if ((state.showGrid || state.pixelFixMode) && zoom >= 4) {
     ctx.strokeStyle = 'rgba(255,255,255,0.14)';
     ctx.lineWidth = 1;
     for (let x = zoom; x < canvas.width; x += zoom) {
@@ -1744,6 +2195,194 @@ async function openFolder() {
   const fd = new FormData();
   fd.append('rel_dir', state.selected.rel_dir);
   await fetch('/api/open-folder', { method: 'POST', body: fd });
+}
+
+/* ---------- GALLERY PRO, NORMAL MAP, PIXEL FIX & BATCH ---------- */
+async function generateNormalMap() {
+  if (!state.selected) return;
+  const rel = state.selected.rel_dir;
+  const fd = new FormData();
+  fd.append('rel_dir', rel);
+  setStatus(`Generating 0-GPU normal map for '${state.selected.name}'...`);
+  try {
+    const resp = await fetch('/api/normal-map', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Normal map failed');
+    log(`> [NORMAL] Generated ${data.path}`);
+    await loadAssets();
+    const updated = state.assets.find(a => a.rel_dir === rel);
+    if (updated) {
+      selectAsset(updated);
+      setLightMode(true);
+    }
+    setStatus('Normal map ready — 2D Light preview enabled');
+  } catch (err) {
+    log('> [NORMAL ERROR] ' + err.message);
+    setStatus('Normal map error: ' + err.message);
+  }
+}
+
+function downloadZip() {
+  if (!state.selected) return;
+  const url = `/api/assets/${encodeURI(state.selected.rel_dir)}/download-zip`;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.selected.name}.zip`;
+  a.click();
+  setStatus(`Downloading ${state.selected.name}.zip...`);
+}
+
+async function renameAsset() {
+  if (!state.selected) return;
+  const nextName = prompt('New asset name:', state.selected.name);
+  if (!nextName || !nextName.trim() || nextName.trim() === state.selected.name) return;
+  const fd = new FormData();
+  fd.append('rel_dir', state.selected.rel_dir);
+  fd.append('new_name', nextName.trim());
+  try {
+    const resp = await fetch('/api/assets/rename', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Rename failed');
+    log(`> [RENAME] Renamed to '${data.name}' (output/${data.rel_dir})`);
+    await loadAssets();
+    const renamed = state.assets.find(a => a.rel_dir === data.rel_dir);
+    if (renamed) selectAsset(renamed);
+    setStatus(`Renamed asset to '${data.name}'`);
+  } catch (err) {
+    log('> [RENAME ERROR] ' + err.message);
+    setStatus('Rename error: ' + err.message);
+  }
+}
+
+async function deleteAsset() {
+  if (!state.selected) return;
+  const target = state.selected;
+  if (!confirm(`Delete '${target.name}' (output/${target.rel_dir}) permanently?`)) return;
+  try {
+    const resp = await fetch(`/api/assets?rel_dir=${encodeURIComponent(target.rel_dir)}`, { method: 'DELETE' });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Delete failed');
+    log(`> [DELETE] Removed output/${target.rel_dir}`);
+    state.selected = null;
+    state.sheetImg = null;
+    await loadAssets();
+    if (state.assets.length > 0) {
+      selectAsset(state.assets[0]);
+    }
+    setStatus(`Deleted '${target.name}'`);
+  } catch (err) {
+    log('> [DELETE ERROR] ' + err.message);
+    setStatus('Delete error: ' + err.message);
+  }
+}
+
+async function saveFixedFrame() {
+  if (!state.selected || !state.pixelFixMode || !state.editData) return;
+  const rel = state.selected.rel_dir;
+  const frameIdx = state.curFrame;
+  _offOut.width = state.editData.width;
+  _offOut.height = state.editData.height;
+  _offOut.getContext('2d').putImageData(state.editData, 0, 0);
+
+  const blob = await new Promise(resolve => _offOut.toBlob(resolve, 'image/png'));
+  if (!blob) return;
+
+  const fd = new FormData();
+  fd.append('rel_dir', rel);
+  fd.append('frame_index', String(frameIdx));
+  fd.append('file', blob, `frame_${frameIdx}.png`);
+  setStatus(`Saving frame ${frameIdx}...`);
+  try {
+    const resp = await fetch('/api/assets/save-frame', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Save frame failed');
+    log(`> [PIXEL FIX] Saved frame #${frameIdx} to output/${rel}`);
+    const img = new Image();
+    img.onload = () => {
+      state.sheetImg = img;
+      initEditBuffer();
+      renderFrame();
+      renderGallery();
+    };
+    img.src = state.selected.sheet_url + '?t=' + Date.now();
+    setStatus(`Saved frame #${frameIdx}`);
+  } catch (err) {
+    log('> [PIXEL FIX ERROR] ' + err.message);
+    setStatus('Save frame error: ' + err.message);
+  }
+}
+
+async function loadManifests() {
+  try {
+    const res = await fetch('/api/manifests').then(r => r.json());
+    state.manifests = res.manifests || [];
+    const sel = document.getElementById('batchManifestSelect');
+    if (!sel) return;
+    if (state.manifests.length === 0) {
+      sel.innerHTML = '<option value="">(No *.yaml found in project root)</option>';
+      return;
+    }
+    sel.innerHTML = state.manifests.map((m, i) => `<option value="${i}">${m.name}</option>`).join('');
+    if (!document.getElementById('batchYaml').value.trim()) {
+      document.getElementById('batchYaml').value = state.manifests[0].content || '';
+    }
+  } catch {}
+}
+
+function onBatchManifestSelect() {
+  const idx = parseInt(document.getElementById('batchManifestSelect').value, 10);
+  const m = state.manifests[idx];
+  if (m) {
+    document.getElementById('batchYaml').value = m.content || '';
+    setStatus(`Loaded manifest: ${m.name}`);
+  }
+}
+
+async function startBatch() {
+  const yamlContent = document.getElementById('batchYaml').value || '';
+  if (!yamlContent.trim()) {
+    setStatus('Batch YAML is empty');
+    return;
+  }
+  const fd = new FormData();
+  fd.append('yaml_content', yamlContent);
+  fd.append('overwrite', document.getElementById('batchOverwrite').checked ? 'true' : 'false');
+
+  const btn = document.getElementById('btnRunBatch');
+  btn.disabled = true;
+  document.getElementById('batchJobBadge').textContent = 'RUNNING';
+  setStatus('Running batch queue...');
+  try {
+    const resp = await fetch('/api/batch', { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || 'Batch request failed');
+    state.batchJob = data.job_id;
+    pollBatchJob(data.job_id);
+  } catch (err) {
+    document.getElementById('batchLogBox').textContent += '\n> [ERROR] ' + err.message;
+    btn.disabled = false;
+    document.getElementById('batchJobBadge').textContent = 'ERROR';
+  }
+}
+
+async function pollBatchJob(jobId) {
+  const res = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
+  const box = document.getElementById('batchLogBox');
+  box.textContent = (res.logs || []).join('\n');
+  box.scrollTop = box.scrollHeight;
+  document.getElementById('batchJobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+
+  if (res.status === 'running') {
+    setTimeout(() => pollBatchJob(jobId), 700);
+    return;
+  }
+  document.getElementById('btnRunBatch').disabled = false;
+  if (res.status === 'done') {
+    setStatus(`Batch complete in ${res.elapsed_sec}s`);
+    await loadAssets();
+  } else {
+    setStatus(`Batch error: ${res.error}`);
+  }
 }
 
 /* ---------- HOLIDAY CALENDAR & RETRO THEME ENGINE ---------- */
@@ -2077,7 +2716,7 @@ const LANG_STORAGE_KEY = 'pixelgen_forge_lang_v1';
 
 const I18N = {
   en: {
-    tab_forge: 'Forge', tab_gallery: 'Gallery', tab_sandbox: 'Sandbox',
+    tab_forge: 'Forge', tab_gallery: 'Gallery', tab_batch: 'Batch', tab_sandbox: 'Sandbox',
     btn_free_vram: 'Free VRAM', pane_inspector: 'RECIPE INSPECTOR', lbl_mode: 'Generation Mode',
     btn_forge: '⚡ FORGE ASSET', pane_gallery: 'OUTPUT LIBRARY', btn_refresh: 'Refresh',
     flt_all: 'All', flt_chars: 'Chars', flt_props: 'Props', flt_tilesets: 'Tilesets',
@@ -2090,9 +2729,11 @@ const I18N = {
     btn_open_folder: '📁 Open Folder', lbl_fx: 'Seasonal Pixel Effects (2x2 snow / sparks / petals)',
     lbl_custom_theme: 'Custom Theme (.json)', btn_upload_theme: '⬆ Upload .json',
     btn_export_theme: '⬇ Export Template', btn_done: 'Done',
+    btn_normal_map: 'Generate Normal Map (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Rename',
+    btn_delete: '🗑 Delete', btn_compare: 'Compare', btn_light: '💡 Light', btn_fix: '✏ Fix', btn_save_frame: '💾 Save',
   },
   uk: {
-    tab_forge: 'Кузня', tab_gallery: 'Галерея', tab_sandbox: 'Арена',
+    tab_forge: 'Кузня', tab_gallery: 'Галерея', tab_batch: 'Черга', tab_sandbox: 'Арена',
     btn_free_vram: 'Очистити VRAM', pane_inspector: 'ІНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерації',
     btn_forge: '⚡ ЗГЕНЕРУВАТИ', pane_gallery: 'БІБЛІОТЕКА АСЕТІВ', btn_refresh: 'Оновити',
     flt_all: 'Усі', flt_chars: 'Персонажі', flt_props: 'Пропси', flt_tilesets: 'Тайлсети',
@@ -2105,9 +2746,11 @@ const I18N = {
     btn_open_folder: '📁 Відкрити папку', lbl_fx: 'Сезонні піксельні ефекти (сніг / іскри / пелюстки)',
     lbl_custom_theme: 'Власна тема (.json)', btn_upload_theme: '⬆ Завантажити .json',
     btn_export_theme: '⬇ Експорт шаблону', btn_done: 'Готово',
+    btn_normal_map: 'Карта нормалей (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Назва',
+    btn_delete: '🗑 Видал.', btn_compare: 'Порівняти', btn_light: '💡 Світло', btn_fix: '✏ Правка', btn_save_frame: '💾 Зберегти',
   },
   ru: {
-    tab_forge: 'Кузница', tab_gallery: 'Галерея', tab_sandbox: 'Песочница',
+    tab_forge: 'Кузница', tab_gallery: 'Галерея', tab_batch: 'Пакет', tab_sandbox: 'Песочница',
     btn_free_vram: 'Сброс VRAM', pane_inspector: 'ИНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерации',
     btn_forge: '⚡ СГЕНЕРИРОВАТЬ', pane_gallery: 'БИБЛИОТЕКА АССЕТОВ', btn_refresh: 'Обновить',
     flt_all: 'Все', flt_chars: 'Персонажи', flt_props: 'Пропсы', flt_tilesets: 'Тайлсеты',
@@ -2120,9 +2763,11 @@ const I18N = {
     btn_open_folder: '📁 Открыть папку', lbl_fx: 'Сезонные пиксельные эффекты (снег / искры / лепестки)',
     lbl_custom_theme: 'Своя тема (.json)', btn_upload_theme: '⬆ Загрузить .json',
     btn_export_theme: '⬇ Экспорт шаблона', btn_done: 'Готово',
+    btn_normal_map: 'Карта нормалей (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Имя',
+    btn_delete: '🗑 Удал.', btn_compare: 'Сравнить', btn_light: '💡 Свет', btn_fix: '✏ Правка', btn_save_frame: '💾 Сохр.',
   },
   es: {
-    tab_forge: 'Forja', tab_gallery: 'Galería', tab_sandbox: 'Arena',
+    tab_forge: 'Forja', tab_gallery: 'Galería', tab_batch: 'Lote', tab_sandbox: 'Arena',
     btn_free_vram: 'Liberar VRAM', pane_inspector: 'INSPECTOR DE RECETA', lbl_mode: 'Modo de generación',
     btn_forge: '⚡ FORJAR ASSET', pane_gallery: 'BIBLIOTECA', btn_refresh: 'Actualizar',
     flt_all: 'Todos', flt_chars: 'Personajes', flt_props: 'Objetos', flt_tilesets: 'Tilesets',
@@ -2135,9 +2780,11 @@ const I18N = {
     btn_open_folder: '📁 Abrir carpeta', lbl_fx: 'Efectos píxel de temporada',
     lbl_custom_theme: 'Tema personalizado (.json)', btn_upload_theme: '⬆ Subir .json',
     btn_export_theme: '⬇ Exportar plantilla', btn_done: 'Listo',
+    btn_normal_map: 'Mapa de normales (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Nombre',
+    btn_delete: '🗑 Borrar', btn_compare: 'Comparar', btn_light: '💡 Luz', btn_fix: '✏ Editar', btn_save_frame: '💾 Guardar',
   },
   de: {
-    tab_forge: 'Schmiede', tab_gallery: 'Galerie', tab_sandbox: 'Sandbox',
+    tab_forge: 'Schmiede', tab_gallery: 'Galerie', tab_batch: 'Stapel', tab_sandbox: 'Sandbox',
     btn_free_vram: 'VRAM leeren', pane_inspector: 'REZEPT-INSPEKTOR', lbl_mode: 'Generierungsmodus',
     btn_forge: '⚡ ASSET ERZEUGEN', pane_gallery: 'BIBLIOTHEK', btn_refresh: 'Aktualisieren',
     flt_all: 'Alle', flt_chars: 'Charaktere', flt_props: 'Props', flt_tilesets: 'Tilesets',
@@ -2150,9 +2797,11 @@ const I18N = {
     btn_open_folder: '📁 Ordner öffnen', lbl_fx: 'Saisonale Pixel-Effekte',
     lbl_custom_theme: 'Eigenes Theme (.json)', btn_upload_theme: '⬆ .json laden',
     btn_export_theme: '⬇ Vorlage exportieren', btn_done: 'Fertig',
+    btn_normal_map: 'Normal-Map (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Name',
+    btn_delete: '🗑 Löschen', btn_compare: 'Vergleich', btn_light: '💡 Licht', btn_fix: '✏ Fix', btn_save_frame: '💾 Speich.',
   },
   fr: {
-    tab_forge: 'Forge', tab_gallery: 'Galerie', tab_sandbox: 'Arène',
+    tab_forge: 'Forge', tab_gallery: 'Galerie', tab_batch: 'Lot', tab_sandbox: 'Arène',
     btn_free_vram: 'Vider VRAM', pane_inspector: 'INSPECTEUR', lbl_mode: 'Mode de génération',
     btn_forge: '⚡ FORGER ASSET', pane_gallery: 'BIBLIOTHÈQUE', btn_refresh: 'Actualiser',
     flt_all: 'Tous', flt_chars: 'Persos', flt_props: 'Objets', flt_tilesets: 'Tilesets',
@@ -2165,9 +2814,11 @@ const I18N = {
     btn_open_folder: '📁 Ouvrir dossier', lbl_fx: 'Effets pixel saisonniers',
     lbl_custom_theme: 'Thème perso (.json)', btn_upload_theme: '⬆ Importer .json',
     btn_export_theme: '⬇ Exporter modèle', btn_done: 'Fermer',
+    btn_normal_map: 'Normal Map (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ Nom',
+    btn_delete: '🗑 Suppr.', btn_compare: 'Comparer', btn_light: '💡 Lumière', btn_fix: '✏ Retouche', btn_save_frame: '💾 Sauv.',
   },
   zh: {
-    tab_forge: '锻造', tab_gallery: '图库', tab_sandbox: '沙盒',
+    tab_forge: '锻造', tab_gallery: '图库', tab_batch: '批量', tab_sandbox: '沙盒',
     btn_free_vram: '释放显存', pane_inspector: '生成配置', lbl_mode: '生成模式',
     btn_forge: '⚡ 开始生成', pane_gallery: '资源库', btn_refresh: '刷新',
     flt_all: '全部', flt_chars: '角色', flt_props: '道具', flt_tilesets: '瓦片集',
@@ -2180,9 +2831,11 @@ const I18N = {
     btn_open_folder: '📁 打开文件夹', lbl_fx: '节日像素粒子特效',
     lbl_custom_theme: '自定义主题 (.json)', btn_upload_theme: '⬆ 上传 .json',
     btn_export_theme: '⬇ 导出模板', btn_done: '完成',
+    btn_normal_map: '生成法线贴图 (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ 重命名',
+    btn_delete: '🗑 删除', btn_compare: '对比', btn_light: '💡 光照', btn_fix: '✏ 修图', btn_save_frame: '💾 保存',
   },
   ja: {
-    tab_forge: '生成', tab_gallery: 'ギャラリー', tab_sandbox: 'サンドボックス',
+    tab_forge: '生成', tab_gallery: 'ギャラリー', tab_batch: '一括', tab_sandbox: 'サンドボックス',
     btn_free_vram: 'VRAM解放', pane_inspector: 'レシピ設定', lbl_mode: '生成モード',
     btn_forge: '⚡ アセット生成', pane_gallery: 'アセット一覧', btn_refresh: '更新',
     flt_all: 'すべて', flt_chars: 'キャラ', flt_props: '小物', flt_tilesets: 'タイル',
@@ -2195,6 +2848,8 @@ const I18N = {
     btn_open_folder: '📁 フォルダを開く', lbl_fx: '季節のピクセル演出',
     lbl_custom_theme: 'カスタムテーマ (.json)', btn_upload_theme: '⬆ .json読込',
     btn_export_theme: '⬇ テンプレート出力', btn_done: '完了',
+    btn_normal_map: '法線マップ生成 (0 GPU)', btn_zip: '⬇ ZIP', btn_rename: '✏ 名前',
+    btn_delete: '🗑 削除', btn_compare: '比較', btn_light: '💡 光源', btn_fix: '✏ 修正', btn_save_frame: '💾 保存',
   },
 };
 
