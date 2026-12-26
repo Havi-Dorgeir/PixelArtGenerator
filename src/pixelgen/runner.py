@@ -1324,11 +1324,23 @@ class PipelineRunner:
         raw_sheet.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
 
         if arch.name == "weapon_prop":
-            from pixelgen.sanitizer.engine import isolate_primary_object
+            from pixelgen.sanitizer.engine import (
+                isolate_primary_object,
+                remove_background_border_flood,
+            )
             from pixelgen.sanitizer.sockets import straighten_weapon_raw
 
             w_raw_arr = np.asarray(raw_sheet, dtype=np.uint8)
-            w_nobg = remove_background_semantic(w_raw_arr)
+            corners = np.stack(
+                [w_raw_arr[0, 0, :3], w_raw_arr[0, -1, :3], w_raw_arr[-1, 0, :3], w_raw_arr[-1, -1, :3]],
+                axis=0,
+            ).astype(np.float32)
+            # On pure solid white weapon renders, border flood-fill stops cleanly at the dark pixel
+            # outline and NEVER bites chunks out of bright silver blades like rembg/ISNet can!
+            if float(np.min(np.median(corners, axis=0))) >= 235.0 and float(np.max(np.std(corners, axis=0))) <= 8.0:
+                w_nobg = remove_background_border_flood(w_raw_arr, tolerance_oklab=0.06, strip_floor_shadow=False)
+            else:
+                w_nobg = remove_background_semantic(w_raw_arr)
             if san_cfg.isolate_primary_object:
                 w_nobg = isolate_primary_object(w_nobg)
             w_straight = straighten_weapon_raw(w_nobg)
