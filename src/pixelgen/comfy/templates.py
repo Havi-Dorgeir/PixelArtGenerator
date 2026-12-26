@@ -144,7 +144,7 @@ ARCHETYPES: dict[str, SpriteArchetype] = {
     ),
     "weapon_prop": SpriteArchetype(
         name="weapon_prop",
-        description="Standalone upright RPG weapon sprite (axe, sword, mace, staff) ready for hand sockets (24x24 - 32x32)",
+        description="Standalone upright RPG weapon sprite (sword, axe, hammer, spear, staff, bow) ready for hand sockets (24x24 - 32x32)",
         grid_cols=1,
         grid_rows=1,
         frame_count=1,
@@ -154,12 +154,12 @@ ARCHETYPES: dict[str, SpriteArchetype] = {
         default_pivot=PivotMode.CENTER,
         prompt_framing=(
             "single upright vertical RPG weapon sprite of {prompt}, "
-            "vertical wooden handle pointing straight down and sharp gleaming steel blade at top, "
+            "strictly vertical orientation with handle at bottom and weapon head at top, "
             "crisp readable fantasy game icon on solid pure white background"
         ),
-        extra_negative="character, person, warrior, hand, fingers, holding, crossed weapons, diagonal, tilted, sprite sheet, multiple weapons, grid",
-        template_filename="weapon_axe_1x1.png",
-        default_cn_strength=0.62,
+        extra_negative="character, person, warrior, hand, fingers, holding, crossed weapons, diagonal, tilted, angled, rotated, horizontal, sprite sheet, multiple weapons, grid",
+        template_filename="weapon_sword_1x1.png",
+        default_cn_strength=0.58,
     ),
 }
 
@@ -611,6 +611,210 @@ def generate_weapon_axe_1x1(path: Path, size: int = 1024) -> Path:
     return path
 
 
+def generate_weapon_sword_1x1(path: Path, size: int = 1024) -> Path:
+    """Create a crisp 1x1 white-on-black upright medieval sword scribble guide."""
+    img = Image.new("RGB", (size, size), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = size // 2
+    lw = max(8, size // 96)
+
+    # Pointed straight vertical blade
+    tip_y = int(size * 0.10)
+    guard_y = int(size * 0.68)
+    blade_w = int(size * 0.055)
+    draw.polygon(
+        [
+            (cx, tip_y),
+            (cx + blade_w, tip_y + int(size * 0.09)),
+            (cx + blade_w, guard_y),
+            (cx - blade_w, guard_y),
+            (cx - blade_w, tip_y + int(size * 0.09)),
+        ],
+        outline=(255, 255, 255),
+        width=lw,
+    )
+    # Center fuller ridge
+    draw.line([(cx, tip_y + int(size * 0.08)), (cx, guard_y)], fill=(255, 255, 255), width=max(4, lw // 2))
+
+    # Horizontal crossguard
+    guard_w = int(size * 0.17)
+    guard_h = int(size * 0.032)
+    draw.rectangle([cx - guard_w, guard_y - guard_h, cx + guard_w, guard_y + guard_h], outline=(255, 255, 255), width=lw)
+
+    # Straight grip + round pommel at bottom
+    grip_w = int(size * 0.032)
+    pommel_y = int(size * 0.86)
+    draw.rectangle([cx - grip_w, guard_y + guard_h, cx + grip_w, pommel_y], outline=(255, 255, 255), width=lw)
+    p_r = int(size * 0.048)
+    draw.ellipse([cx - p_r, pommel_y - p_r // 2, cx + p_r, pommel_y + int(p_r * 1.4)], outline=(255, 255, 255), width=lw)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG")
+    return path
+
+
+def generate_weapon_staff_1x1(path: Path, size: int = 1024) -> Path:
+    """Create a crisp 1x1 white-on-black upright magic staff/scepter scribble guide."""
+    img = Image.new("RGB", (size, size), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = size // 2
+    lw = max(8, size // 96)
+
+    # Tall slender vertical shaft
+    shaft_w = int(size * 0.032)
+    orb_cy = int(size * 0.22)
+    orb_r = int(size * 0.105)
+    bot_y = int(size * 0.89)
+    draw.rectangle([cx - shaft_w, orb_cy + orb_r, cx + shaft_w, bot_y], outline=(255, 255, 255), width=lw)
+    # Ornate top crystal/orb + cradle prongs
+    draw.ellipse([cx - orb_r, orb_cy - orb_r, cx + orb_r, orb_cy + orb_r], outline=(255, 255, 255), width=lw)
+    draw.arc(
+        [cx - int(orb_r * 1.35), orb_cy - int(orb_r * 1.15), cx + int(orb_r * 1.35), orb_cy + int(orb_r * 1.25)],
+        start=20,
+        end=160,
+        fill=(255, 255, 255),
+        width=lw,
+    )
+    # Bottom ferrule cap
+    draw.rectangle([cx - int(shaft_w * 1.4), bot_y - shaft_w, cx + int(shaft_w * 1.4), bot_y + shaft_w], outline=(255, 255, 255), width=lw)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG")
+    return path
+
+
+def generate_weapon_hammer_1x1(path: Path, size: int = 1024) -> Path:
+    """Create a crisp 1x1 white-on-black upright warhammer/mace scribble guide."""
+    img = Image.new("RGB", (size, size), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = size // 2
+    lw = max(8, size // 96)
+
+    shaft_w = int(size * 0.036)
+    head_y0 = int(size * 0.16)
+    head_y1 = int(size * 0.38)
+    head_w = int(size * 0.21)
+    bot_y = int(size * 0.87)
+
+    # Heavy rectangular warhammer head
+    draw.rectangle([cx - head_w, head_y0, cx + head_w, head_y1], outline=(255, 255, 255), width=lw)
+    # Vertical handle shaft + pommel
+    draw.rectangle([cx - shaft_w, head_y1, cx + shaft_w, bot_y], outline=(255, 255, 255), width=lw)
+    draw.ellipse([cx - shaft_w * 2, bot_y - shaft_w, cx + shaft_w * 2, bot_y + shaft_w * 2], outline=(255, 255, 255), width=lw)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG")
+    return path
+
+
+def generate_weapon_spear_1x1(path: Path, size: int = 1024) -> Path:
+    """Create a crisp 1x1 white-on-black upright spear/halberd/lance scribble guide."""
+    img = Image.new("RGB", (size, size), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = size // 2
+    lw = max(8, size // 96)
+
+    tip_y = int(size * 0.08)
+    head_bot = int(size * 0.34)
+    head_w = int(size * 0.075)
+    shaft_w = int(size * 0.026)
+    bot_y = int(size * 0.90)
+
+    # Leaf-shaped spearhead
+    draw.polygon(
+        [
+            (cx, tip_y),
+            (cx + head_w, int(size * 0.24)),
+            (cx + shaft_w, head_bot),
+            (cx - shaft_w, head_bot),
+            (cx - head_w, int(size * 0.24)),
+        ],
+        outline=(255, 255, 255),
+        width=lw,
+    )
+    # Long vertical pole
+    draw.rectangle([cx - shaft_w, head_bot, cx + shaft_w, bot_y], outline=(255, 255, 255), width=lw)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG")
+    return path
+
+
+def generate_weapon_bow_1x1(path: Path, size: int = 1024) -> Path:
+    """Create a crisp 1x1 white-on-black upright fantasy bow scribble guide."""
+    img = Image.new("RGB", (size, size), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    cx = size // 2
+    lw = max(8, size // 96)
+
+    top_y = int(size * 0.12)
+    bot_y = int(size * 0.88)
+    bow_x = cx - int(size * 0.14)
+    string_x = cx + int(size * 0.09)
+
+    # Curved bow stave (left-facing D-arc) + straight vertical bowstring
+    draw.arc([bow_x, top_y, string_x + int(size * 0.14), bot_y], start=90, end=270, fill=(255, 255, 255), width=lw + 6)
+    draw.line([(string_x, top_y + int(size * 0.03)), (string_x, bot_y - int(size * 0.03))], fill=(255, 255, 255), width=max(4, lw // 2))
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, format="PNG")
+    return path
+
+
+def classify_weapon_type(prompt: str) -> str:
+    """Classify a weapon prompt into a canonical silhouette class: sword, axe, staff, hammer, spear, or bow."""
+    p = prompt.lower()
+    if any(k in p for k in ("bow", "longbow", "shortbow", "crossbow", "recurve")):
+        return "bow"
+    if any(k in p for k in ("staff", "wand", "scepter", "sceptre", "rod", "crosier", "grimoire")):
+        return "staff"
+    if any(k in p for k in ("spear", "lance", "pike", "halberd", "trident", "glaive", "javelin", "scythe", "polearm")):
+        return "spear"
+    if any(k in p for k in ("hammer", "warhammer", "mace", "maul", "club", "flail", "morningstar", "mallet")):
+        return "hammer"
+    if any(k in p for k in ("axe", "battleaxe", "hatchet", "cleaver", "tomahawk", "labrys")):
+        return "axe"
+    return "sword"
+
+
+_WEAPON_SHAPE_HINTS: dict[str, tuple[str, str]] = {
+    "sword": (
+        "weapon_sword_1x1.png",
+        "strictly vertical straight blade pointing straight up, horizontal crossguard, vertical grip and pommel at bottom",
+    ),
+    "axe": (
+        "weapon_axe_1x1.png",
+        "strictly vertical handle shaft pointing straight down and wide forged axe blade head at top",
+    ),
+    "staff": (
+        "weapon_staff_1x1.png",
+        "strictly vertical slender staff shaft pointing straight down and ornate glowing crystal or orb head at top",
+    ),
+    "hammer": (
+        "weapon_hammer_1x1.png",
+        "strictly vertical handle shaft pointing straight down and heavy forged warhammer or mace head at top",
+    ),
+    "spear": (
+        "weapon_spear_1x1.png",
+        "strictly vertical long pole shaft pointing straight down and sharp pointed spearhead at top",
+    ),
+    "bow": (
+        "weapon_bow_1x1.png",
+        "strictly vertical curved bow stave with straight vertical bowstring, centered upright",
+    ),
+}
+
+
+def select_weapon_template(prompt: str) -> tuple[Path, str]:
+    """Return `(template_path, upright_shape_hint)` tailored to the weapon type described in `prompt`."""
+    wtype = classify_weapon_type(prompt)
+    fname, hint = _WEAPON_SHAPE_HINTS[wtype]
+    path = TEMPLATES_DIR / fname
+    if not path.is_file():
+        ensure_default_templates()
+    return path, hint
+
+
 def ensure_default_templates() -> dict[str, Path]:
     """Generate all default scribble pose & weapon templates in assets/templates/."""
     TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
@@ -621,5 +825,10 @@ def ensure_default_templates() -> dict[str, Path]:
         "slime_bounce_2x2": generate_slime_bounce_2x2(TEMPLATES_DIR / "slime_bounce_2x2.png"),
         "quadruped_walk_2x2": generate_quadruped_walk_2x2(TEMPLATES_DIR / "quadruped_walk_2x2.png"),
         "boss_idle_2x2": generate_boss_idle_2x2(TEMPLATES_DIR / "boss_idle_2x2.png"),
+        "weapon_sword_1x1": generate_weapon_sword_1x1(TEMPLATES_DIR / "weapon_sword_1x1.png"),
         "weapon_axe_1x1": generate_weapon_axe_1x1(TEMPLATES_DIR / "weapon_axe_1x1.png"),
+        "weapon_staff_1x1": generate_weapon_staff_1x1(TEMPLATES_DIR / "weapon_staff_1x1.png"),
+        "weapon_hammer_1x1": generate_weapon_hammer_1x1(TEMPLATES_DIR / "weapon_hammer_1x1.png"),
+        "weapon_spear_1x1": generate_weapon_spear_1x1(TEMPLATES_DIR / "weapon_spear_1x1.png"),
+        "weapon_bow_1x1": generate_weapon_bow_1x1(TEMPLATES_DIR / "weapon_bow_1x1.png"),
     }

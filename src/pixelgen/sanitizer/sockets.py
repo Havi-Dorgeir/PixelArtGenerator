@@ -12,6 +12,7 @@ Solves the fundamental AI multi-view weapon problem:
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import math
 from typing import Literal
 import numpy as np
 from PIL import Image, ImageOps
@@ -42,11 +43,100 @@ def _bbox(rgba: np.ndarray) -> tuple[int, int, int, int] | None:
     return int(ys.min()), int(ys.max()), int(xs.min()), int(xs.max())
 
 
-def detect_weapon_grip(weapon_rgba: np.ndarray) -> tuple[int, int]:
-    """Automatically locate the weapon's handle/grip pivot `(gx, gy)` in the lower quarter of the prop.
+def _is_upside_down(rgba: np.ndarray) -> bool:
+    """Detect whether a vertical weapon is upside-down (heavy blade/axe/orb head at bottom, thin handle at top)."""
+    box = _bbox(rgba)
+    if box is None:
+        return False
+    y0, y1, _, _ = box
+    wh = max(1, y1 - y0 + 1)
+    if wh < 8:
+        return False
+    mask = rgba[..., 3] >= 128
+    band_h = max(2, int(round(wh * 0.36)))
+    top_band = mask[y0 : y0 + band_h, :]
+    bot_band = mask[y1 - band_h + 1 : y1 + 1, :]
+    top_area = int(np.sum(top_band))
+    bot_area = int(np.sum(bot_band))
+    top_max_w = int(np.max(np.sum(top_band, axis=1))) if top_band.size else 0
+    bot_max_w = int(np.max(np.sum(bot_band, axis=1))) if bot_band.size else 0
+    return bot_area > top_area * 1.30 and bot_max_w > top_max_w * 1.15
 
-    Measures the horizontal center of the opaque handle pixels at ~78% down the weapon's height
-    so axes, swords, hammers, and staves snap naturally into a character's hand.
+
+def straighten_weapon_raw(rgba: np.ndarray) -> np.ndarray:
+    """High-res pre-downsample PCA auto-straightener for standalone weapon sprites.
+
+    Runs on the full-resolution (e.g. 1024x1024) isolated foreground BEFORE downsampling
+    to the target pixel grid, so diagonal/tilted AI weapons become dead-straight vertical
+    with ZERO mixels and ZERO jagged rotation artifacts.
+    """
+    mask = rgba[..., 3] >= 128
+    ys, xs = np.nonzero(mask)
+    if len(ys) < 64:
+        return rgba
+
+    xc = xs.astype(np.float64) - float(xs.mean())
+    yc = ys.astype(np.float64) - float(ys.mean())
+    cov = np.cov(np.stack([xc, yc], axis=0))
+    vals, vecs = np.linalg.eigh(cov)
+    elongation = float(vals[1]) / max(1e-6, float(vals[0]))
+
+    out = rgba
+    if elongation >= 2.2:
+        vx, vy = float(vecs[0, 1]), float(vecs[1, 1])
+        if vy < 0:
+            vx, vy = -vx, -vy
+        tilt_deg = math.degrees(math.atan2(vx, vy))
+        if 3.0 <= abs(tilt_deg) <= 87.0:
+            # Rotate counter-clockwise by -tilt_deg to align principal axis to dead-vertical
+            box = _bbox(rgba)
+            if box is not None:
+                y0, y1, x0, x1 = box
+                crop = Image.fromarray(rgba[y0 : y1 + 1, x0 : x1 + 1], mode="RGBA")
+                rotated = crop.rotate(-tilt_deg, resample=Image.Resampling.BICUBIC, expand=True)
+                rot_arr = np.asarray(rotated, dtype=np.uint8).copy()
+                rot_arr[rot_arr[..., 3] < 128] = 0
+                rot_arr[rot_arr[..., 3] >= 128, 3] = 255
+                # Center-pad onto a clean square canvas matching original size
+                rh, rw = rot_arr.shape[:2]
+                side = max(rgba.shape[0], rgba.shape[1], int(round(max(rw, rh) * 1.12)))
+                canvas = np.zeros((side, side, 4), dtype=np.uint8)
+                oy = (side - rh) // 2
+                ox = (side - rw) // 2
+                canvas[oy : oy + rh, ox : ox + rw] = rot_arr
+                out = canvas
+
+    if _is_upside_down(out):
+        out = np.ascontiguousarray(out[::-1, ::-1, :])
+    return out
+
+
+def normalize_weapon_orientation(weapon_rgba: np.ndarray) -> np.ndarray:
+    """Zero-mixel integer orientation normalizer for already-pixelized weapons.
+
+    - Horizontal weapons (`w > h * 1.25`) are rotated 90 deg CW via exact integer `np.rot90`.
+    - Upside-down weapons (heavy head at bottom, thin handle at top) are flipped 180 deg.
+    """
+    out = weapon_rgba.copy()
+    box = _bbox(out)
+    if box is None:
+        return out
+    y0, y1, x0, x1 = box
+    wh = max(1, y1 - y0 + 1)
+    ww = max(1, x1 - x0 + 1)
+    if ww > wh * 1.25:
+        out = np.ascontiguousarray(np.rot90(out, k=-1))
+    if _is_upside_down(out):
+        out = np.ascontiguousarray(out[::-1, ::-1, :])
+    return out
+
+
+def detect_weapon_grip(weapon_rgba: np.ndarray) -> tuple[int, int]:
+    """Automatically locate the weapon's handle/grip pivot `(gx, gy)` in the lower handle zone.
+
+    Scans rows across 62%..90% of the weapon's vertical span to find the narrowest contiguous
+    handle neck (below crossguards, above pommels) with a gentle preference toward ~78% down,
+    then snaps `gx` to the median opaque pixel on that exact handle row.
     """
     box = _bbox(weapon_rgba)
     if box is None:
@@ -55,16 +145,74 @@ def detect_weapon_grip(weapon_rgba: np.ndarray) -> tuple[int, int]:
 
     y0, y1, x0, x1 = box
     wh = max(1, y1 - y0 + 1)
-    gy = y0 + int(round(wh * 0.78))
-    band_y0 = max(y0, gy - 2)
-    band_y1 = min(y1 + 1, gy + 3)
-    band = weapon_rgba[band_y0:band_y1, :, 3] >= 128
+    mask = weapon_rgba[..., 3] >= 128
+
+    r_start = max(y0, y0 + int(round(wh * 0.62)))
+    r_end = min(y1, y0 + int(round(wh * 0.90)))
+    r_pref = y0 + wh * 0.78
+
+    best_r = int(round(r_pref))
+    best_score = float("inf")
+    for r in range(r_start, r_end + 1):
+        row_w = int(np.sum(mask[r]))
+        if row_w <= 0:
+            continue
+        score = float(row_w) + 0.18 * abs(float(r) - r_pref)
+        if score < best_score:
+            best_score = score
+            best_r = r
+
+    gy = max(y0, min(y1, best_r))
+    band_y0 = max(y0, gy - 1)
+    band_y1 = min(y1 + 1, gy + 2)
+    band = mask[band_y0:band_y1, :]
     _, bxs = np.nonzero(band)
     if len(bxs) > 0:
         gx = int(round(float(np.median(bxs))))
     else:
         gx = (x0 + x1) // 2
     return gx, gy
+
+
+def prepare_weapon_sprite(
+    weapon_img: Image.Image,
+    *,
+    char_height: int | None = None,
+    palette_rgb: np.ndarray | None = None,
+    weapon_scale: float = 1.0,
+    auto_scale: bool = True,
+) -> tuple[Image.Image, np.ndarray, tuple[int, int]]:
+    """Normalize orientation, binarize alpha, optionally auto-scale to character height, and detect grip.
+
+    Returns `(prepared_pil_image, prepared_rgba_array, (gx, gy))`.
+    """
+    w_arr = np.asarray(weapon_img.convert("RGBA"), dtype=np.uint8).copy()
+    w_arr[w_arr[..., 3] < 128] = 0
+    w_arr[w_arr[..., 3] >= 128, 3] = 255
+    w_arr = normalize_weapon_orientation(w_arr)
+
+    effective_scale = weapon_scale
+    if auto_scale and abs(weapon_scale - 1.0) <= 1e-3 and char_height is not None and char_height >= 16:
+        box = _bbox(w_arr)
+        if box is not None:
+            wh = max(1, box[1] - box[0] + 1)
+            if wh < char_height * 0.42 or wh > char_height * 0.88:
+                effective_scale = (char_height * 0.65) / float(wh)
+
+    base_weapon = Image.fromarray(w_arr, mode="RGBA")
+    if abs(effective_scale - 1.0) > 1e-3:
+        nw = max(4, int(round(base_weapon.width * effective_scale)))
+        nh = max(4, int(round(base_weapon.height * effective_scale)))
+        base_weapon = base_weapon.resize((nw, nh), Image.Resampling.NEAREST)
+        w_arr = np.asarray(base_weapon, dtype=np.uint8).copy()
+        w_arr[w_arr[..., 3] < 128] = 0
+        w_arr[w_arr[..., 3] >= 128, 3] = 255
+
+    if palette_rgb is not None and len(palette_rgb) > 0:
+        w_arr = quantize_to_palette(w_arr, palette_rgb)
+    base_weapon = Image.fromarray(w_arr, mode="RGBA")
+    gx, gy = detect_weapon_grip(w_arr)
+    return base_weapon, w_arr, (gx, gy)
 
 
 def _direction_for_frame(frame_idx: int, tags: list[AnimationTag]) -> str:
@@ -122,12 +270,14 @@ def detect_hand_sockets(
             hx = min(w - 1, bx1 + 1)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="back", flip_x=True))
         elif direction == "right":
-            # Side Right: held clearly forward in front of torso & face
-            hx = min(w - 1, bx1 + 2)
+            # Side Right: held clearly forward in front of torso & helmet visor
+            side_pad = max(2, int(round(sh * 0.06)))
+            hx = min(w - 1, bx1 + side_pad)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=False))
         elif direction == "left":
             # Side Left: exact mirror of Side Right
-            hx = max(0, bx0 - 2)
+            side_pad = max(2, int(round(sh * 0.06)))
+            hx = max(0, bx0 - side_pad)
             sockets.append(HandSocket(frame=idx, x=hx, y=hand_y, z_order="front", flip_x=True))
         elif direction == "down_right":
             # 3/4 Front-Right: held slightly forward on the right side
@@ -155,28 +305,29 @@ def composite_weapon_on_frames(
     sockets: list[HandSocket],
     palette_rgb: np.ndarray | None = None,
     weapon_scale: float = 1.0,
+    auto_scale: bool = True,
 ) -> tuple[list[Image.Image], list[Image.Image]]:
     """Composite a crisp pixel-art weapon onto every character frame at its hand socket.
 
-    Uses strictly integer nearest-neighbor placement (0 deg / mirror — ZERO mixels).
-    Optionally quantizes the weapon into `palette_rgb` so the combined sheet stays strictly indexed.
+    Uses strictly integer nearest-neighbor placement (0 deg / 90 deg / mirror — ZERO mixels).
+    Automatically normalizes horizontal/upside-down weapons, proportionally scales mismatched
+    weapon sizes when `weapon_scale == 1.0`, and optionally quantizes into `palette_rgb`.
     Returns `(composited_frames, weapon_only_layer_frames)`.
     """
-    base_weapon = weapon_img.convert("RGBA")
-    if abs(weapon_scale - 1.0) > 1e-3:
-        nw = max(4, int(round(base_weapon.width * weapon_scale)))
-        nh = max(4, int(round(base_weapon.height * weapon_scale)))
-        base_weapon = base_weapon.resize((nw, nh), Image.Resampling.NEAREST)
+    char_heights: list[int] = []
+    for f in char_frames:
+        b = _bbox(np.asarray(f.convert("RGBA"), dtype=np.uint8))
+        if b is not None:
+            char_heights.append(b[1] - b[0] + 1)
+    med_char_h = int(round(float(np.median(char_heights)))) if char_heights else None
 
-    w_arr = np.asarray(base_weapon, dtype=np.uint8)
-    # Enforce binary alpha on weapon
-    w_arr = w_arr.copy()
-    w_arr[w_arr[..., 3] < 128] = 0
-    w_arr[w_arr[..., 3] >= 128, 3] = 255
-    if palette_rgb is not None and len(palette_rgb) > 0:
-        w_arr = quantize_to_palette(w_arr, palette_rgb)
-    base_weapon = Image.fromarray(w_arr, mode="RGBA")
-    gx, gy = detect_weapon_grip(w_arr)
+    base_weapon, _w_arr, (gx, gy) = prepare_weapon_sprite(
+        weapon_img,
+        char_height=med_char_h,
+        palette_rgb=palette_rgb,
+        weapon_scale=weapon_scale,
+        auto_scale=auto_scale,
+    )
 
     composited: list[Image.Image] = []
     weapon_layers: list[Image.Image] = []

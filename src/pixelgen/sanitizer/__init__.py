@@ -44,6 +44,9 @@ from .sockets import (
     composite_weapon_on_frames,
     detect_hand_sockets,
     detect_weapon_grip,
+    normalize_weapon_orientation,
+    prepare_weapon_sprite,
+    straighten_weapon_raw,
 )
 from .tileset import (
     build_autotile_tileset,
@@ -94,7 +97,9 @@ __all__ = [
     "generate_vfx_frames",
     "half_offset_wrap",
     "load_palette",
+    "normalize_weapon_orientation",
     "pack_master_atlas",
+    "prepare_weapon_sprite",
     "quantize_to_palette",
     "render_tileset_demo_map",
     "resolve_palette",
@@ -103,4 +108,5 @@ __all__ = [
     "sanitize_tile_to_grid",
     "slice_spritesheet",
     "srgb_to_oklab",
+    "straighten_weapon_raw",
 ]

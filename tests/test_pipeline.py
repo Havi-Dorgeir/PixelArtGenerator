@@ -175,7 +175,12 @@ def test_archetypes_templates_and_static_prop_workflow(tmp_path: Path) -> None:
         "slime_bounce_2x2",
         "quadruped_walk_2x2",
         "boss_idle_2x2",
+        "weapon_sword_1x1",
         "weapon_axe_1x1",
+        "weapon_staff_1x1",
+        "weapon_hammer_1x1",
+        "weapon_spear_1x1",
+        "weapon_bow_1x1",
     }
     assert set(templates.keys()) == expected
     for path in templates.values():
@@ -1504,3 +1509,98 @@ def test_aseprite_free_pillow_fallback_and_setup_doctor_api(tmp_path: Path) -> N
     data = r_setup.json()
     assert data["aseprite_installed"] is False
     assert isinstance(data["models"], list) and len(data["models"]) >= 4
+
+
+def test_weapon_templates_straightening_grip_and_autoscale() -> None:
+    from pixelgen.comfy import (
+        GenerationParams,
+        build_sdxl_pixel_sheet_workflow,
+        classify_weapon_type,
+        ensure_default_templates,
+        select_weapon_template,
+    )
+    from pixelgen.sanitizer.sockets import (
+        _bbox,
+        detect_weapon_grip,
+        normalize_weapon_orientation,
+        prepare_weapon_sprite,
+        straighten_weapon_raw,
+    )
+
+    # 1. Weapon shape classifier + 6 dedicated upright templates + biome-stripped prompt
+    ensure_default_templates()
+    assert classify_weapon_type("elven silver greatsword") == "sword"
+    assert classify_weapon_type("nordic viking battleaxe") == "axe"
+    assert classify_weapon_type("vampire ruby magic staff") == "staff"
+    assert classify_weapon_type("dwarven iron warhammer") == "hammer"
+    assert classify_weapon_type("royal golden halberd spear") == "spear"
+    assert classify_weapon_type("hunter wooden longbow") == "bow"
+
+    for prompt, expected_stem in (
+        ("holy silver broadsword", "weapon_sword_1x1"),
+        ("vampire ruby staff", "weapon_staff_1x1"),
+        ("dwarven warhammer", "weapon_hammer_1x1"),
+        ("viking spear", "weapon_spear_1x1"),
+        ("elven longbow", "weapon_bow_1x1"),
+    ):
+        tpl_path, hint = select_weapon_template(prompt)
+        assert tpl_path.is_file() and tpl_path.stem == expected_stem
+        assert "vertical" in hint.lower()
+
+    wf = build_sdxl_pixel_sheet_workflow(
+        GenerationParams(prompt="vampire ruby staff", archetype="weapon_prop", style="snes_topdown")
+    )
+    pos_txt = wf["3"]["inputs"]["text"].lower()
+    neg_txt = wf["4"]["inputs"]["text"].lower()
+    assert "orb" in pos_txt or "crystal" in pos_txt
+    assert "steel blade" not in pos_txt
+    assert "diagonal" in neg_txt and "tilted" in neg_txt
+
+    # 2. High-res PCA auto-straightener: 45-degree diagonal sword -> dead-vertical upright
+    raw = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    d = ImageDraw.Draw(raw)
+    # Draw vertical sword with wide blade at top, narrow grip at bottom, then tilt 42 deg
+    d.rectangle([120, 20, 136, 170], fill=(220, 225, 235, 255))  # blade (top)
+    d.rectangle([104, 170, 152, 180], fill=(200, 160, 60, 255))  # crossguard
+    d.rectangle([124, 180, 132, 232], fill=(120, 75, 40, 255))   # grip (bottom)
+    tilted = raw.rotate(-42, resample=Image.Resampling.BICUBIC, expand=False)
+    straight = straighten_weapon_raw(np.asarray(tilted, dtype=np.uint8))
+    sbox = _bbox(straight)
+    assert sbox is not None
+    sh = sbox[1] - sbox[0] + 1
+    sw = sbox[3] - sbox[2] + 1
+    assert sh > sw * 2.5, f"Expected straightened vertical weapon, got {sw}x{sh}"
+
+    # 3. Zero-mixel normalize_weapon_orientation: horizontal & upside-down battleaxe
+    horiz_axe = np.zeros((32, 32, 4), dtype=np.uint8)
+    horiz_axe[14:18, 4:28] = (140, 90, 50, 255)   # horizontal shaft
+    horiz_axe[8:24, 20:27] = (200, 210, 220, 255) # heavy axe head on right
+    norm_axe = normalize_weapon_orientation(horiz_axe)
+    nbox = _bbox(norm_axe)
+    assert nbox is not None
+    assert (nbox[1] - nbox[0]) > (nbox[3] - nbox[2]), "Horizontal weapon must rotate to vertical"
+    # Heavy head must end up in the TOP half!
+    mid_y = (nbox[0] + nbox[1]) // 2
+    top_px = int(np.sum(norm_axe[nbox[0] : mid_y, :, 3] >= 128))
+    bot_px = int(np.sum(norm_axe[mid_y : nbox[1] + 1, :, 3] >= 128))
+    assert top_px > bot_px, "Heavy axe head must be oriented at top, handle at bottom"
+
+    # 4. Smart grip detection on T-shaped sword: lands on narrow handle neck (y=22..25), NOT crossguard (y=19..21)
+    sword = np.zeros((32, 32, 4), dtype=np.uint8)
+    sword[2:19, 14:18] = (220, 225, 235, 255)    # 4px wide blade
+    sword[19:22, 10:22] = (210, 175, 65, 255)    # 12px wide crossguard
+    sword[22:27, 15:17] = (120, 70, 35, 255)     # 2px narrow grip neck
+    sword[27:30, 13:19] = (210, 175, 65, 255)    # 6px wide pommel
+    gx, gy = detect_weapon_grip(sword)
+    assert 22 <= gy <= 26, f"Grip gy={gy} missed narrow handle neck (22..26)"
+    assert 15 <= gx <= 16, f"Grip gx={gx} missed handle center (15..16)"
+
+    # 5. Proportional auto-scaling when weapon is way too small/large for character
+    tiny_sword = Image.fromarray(sword[2:30, 10:22], mode="RGBA").resize((8, 16), Image.Resampling.NEAREST)
+    scaled_img, scaled_arr, _ = prepare_weapon_sprite(tiny_sword, char_height=96, weapon_scale=1.0, auto_scale=True)
+    sc_box = _bbox(scaled_arr)
+    assert sc_box is not None and (sc_box[1] - sc_box[0] + 1) >= 48, "Tiny weapon must auto-scale up for 96px hero"
+    # Explicit weapon_scale != 1.0 bypasses auto-scale
+    explicit_img, _, _ = prepare_weapon_sprite(tiny_sword, char_height=96, weapon_scale=0.5, auto_scale=True)
+    assert explicit_img.height == 8
+

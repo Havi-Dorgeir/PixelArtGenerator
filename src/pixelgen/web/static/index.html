@@ -1200,7 +1200,12 @@
         </div>
 
         <div class="field hidden" id="propOpts">
-          <label class="check-row"><input type="checkbox" id="fIsolatePrimary" checked /> Isolate Primary Object</label>
+          <label>Prop Type</label>
+          <select id="fPropArchetype">
+            <option value="static_prop">Static Prop / Item</option>
+            <option value="weapon_prop">Weapon (Upright + Auto-Straighten)</option>
+          </select>
+          <label class="check-row" style="margin-top:4px;"><input type="checkbox" id="fIsolatePrimary" checked /> Isolate Primary Object</label>
         </div>
 
         <div class="field" id="animChipsBlock">
@@ -3027,6 +3032,7 @@ async function startGenerate() {
   fd.append('palette_mode', document.getElementById('fPalMode').value || 'auto');
   fd.append('max_colors', document.getElementById('fMaxColors').value || '24');
   fd.append('animations', Array.from(state.selectedAnims).join(','));
+  fd.append('archetype', (document.getElementById('fPropArchetype') || {}).value || 'static_prop');
   fd.append('isolate_primary', document.getElementById('fIsolatePrimary').checked ? 'true' : 'false');
   fd.append('denoise', document.getElementById('fDenoise').value || '0.55');
   fd.append('lock_shape', document.getElementById('fLockShape').checked ? 'true' : 'false');

@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from pydantic import BaseModel, Field
 
-from pixelgen.comfy.templates import get_archetype
+from pixelgen.comfy.templates import get_archetype, select_weapon_template
 from pixelgen.presets import StylePreset, load_style_preset
 
 
@@ -75,6 +75,20 @@ def build_sdxl_pixel_sheet_workflow(
         full_negative = (
             f"multiple objects, collection, set of items, sprite sheet, tileset, collage, grid, "
             f"forest, landscape, ground, grass patch, scene, background, tiny scattered items, "
+            f"sticker, white border, drop shadow, floor shadow, {style.negative_prompt}, {arch.extra_negative}"
+        )
+    elif arch.name == "weapon_prop":
+        _, shape_hint = select_weapon_template(params.prompt)
+        # Strip biome/character prefixes so weapons render as a SINGLE crisp upright item on pure white
+        full_positive = (
+            f"pixel art, ONE single isolated upright vertical 16-bit RPG weapon icon of {params.prompt}, "
+            f"{shape_hint}, perfectly straight vertical alignment, centered on pure solid white background, "
+            f"crisp 16-bit pixel clusters, clean dark pixel outline, symmetrical forged proportions, no ground, no scene"
+        )
+        full_negative = (
+            f"diagonal, tilted, angled, rotated, 45 degree, horizontal, crooked, bent, warped, "
+            f"multiple weapons, crossed weapons, pair of weapons, weapon set, collection, sprite sheet, collage, grid, "
+            f"character, person, warrior, knight, hand, fingers, holding, arm, forest, landscape, ground, scene, background, "
             f"sticker, white border, drop shadow, floor shadow, {style.negative_prompt}, {arch.extra_negative}"
         )
     else:

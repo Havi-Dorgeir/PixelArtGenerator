@@ -16,7 +16,12 @@ from PIL import Image, ImageOps
 
 from pixelgen.models import AnimationTag
 from pixelgen.sanitizer.color import quantize_to_palette, srgb_to_oklab
-from pixelgen.sanitizer.sockets import HandSocket, detect_hand_sockets, detect_weapon_grip
+from pixelgen.sanitizer.sockets import (
+    HandSocket,
+    _bbox as _sock_bbox,
+    detect_hand_sockets,
+    prepare_weapon_sprite,
+)
 
 
 def _shift_canvas(img: Image.Image, dx: int, dy: int) -> Image.Image:
@@ -165,19 +170,20 @@ def animate_combat_4dir(
 
     `base_views` maps direction names ('down', 'up', 'right', 'left') to neutral unarmed sprites.
     """
-    base_w = weapon_img.convert("RGBA")
-    if abs(weapon_scale - 1.0) > 1e-3:
-        nw = max(4, int(round(base_w.width * weapon_scale)))
-        nh = max(4, int(round(base_w.height * weapon_scale)))
-        base_w = base_w.resize((nw, nh), Image.Resampling.NEAREST)
+    char_heights: list[int] = []
+    for im in base_views.values():
+        b = _sock_bbox(np.asarray(im.convert("RGBA"), dtype=np.uint8))
+        if b is not None:
+            char_heights.append(b[1] - b[0] + 1)
+    med_char_h = int(round(float(np.median(char_heights)))) if char_heights else None
 
-    w_arr = np.asarray(base_w, dtype=np.uint8).copy()
-    w_arr[w_arr[..., 3] < 128] = 0
-    w_arr[w_arr[..., 3] >= 128, 3] = 255
-    if palette_rgb is not None and len(palette_rgb) > 0:
-        w_arr = quantize_to_palette(w_arr, palette_rgb)
-    base_w = Image.fromarray(w_arr, mode="RGBA")
-    gx, gy = detect_weapon_grip(w_arr)
+    base_w, w_arr, (gx, gy) = prepare_weapon_sprite(
+        weapon_img,
+        char_height=med_char_h,
+        palette_rgb=palette_rgb,
+        weapon_scale=weapon_scale,
+        auto_scale=True,
+    )
     core_rgba, accent_rgba = _pick_vfx_colors(w_arr)
 
     # Distance from grip to weapon tip (for smear arc radius & magic burst center)

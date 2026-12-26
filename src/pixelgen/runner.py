@@ -25,6 +25,7 @@ from pixelgen.comfy import (
     extract_front_outer_contour,
     generate_matched_side_silhouette,
     get_archetype,
+    select_weapon_template,
 )
 from pixelgen.config import PipelineConfig, TEMPLATES_DIR
 from pixelgen.models import (
@@ -263,8 +264,7 @@ class PipelineRunner:
                 recipe.isolate_primary
                 if recipe.isolate_primary is not None
                 else (
-                    recipe.mode in (RecipeMode.HERO, RecipeMode.SIDESCROLLER)
-                    or (recipe.mode == RecipeMode.STATIC and recipe.archetype == "static_prop")
+                    recipe.mode in (RecipeMode.HERO, RecipeMode.SIDESCROLLER, RecipeMode.STATIC)
                 )
             ),
         )
@@ -1300,7 +1300,10 @@ class PipelineRunner:
             else "static_prop"
         )
         arch = get_archetype(arch_name)
-        control_path = TEMPLATES_DIR / arch.template_filename if arch.template_filename else None
+        if arch.name == "weapon_prop":
+            control_path, _shape_hint = select_weapon_template(recipe.prompt)
+        else:
+            control_path = TEMPLATES_DIR / arch.template_filename if arch.template_filename else None
         uploaded = client.upload_image(control_path) if control_path else None
 
         gen_params = GenerationParams(
@@ -1319,6 +1322,18 @@ class PipelineRunner:
         )
         raw_sheet = client.run_workflow(wf)[0].convert("RGBA")
         raw_sheet.save(target_dir / f"{recipe.name}_raw.png", format="PNG")
+
+        if arch.name == "weapon_prop":
+            from pixelgen.sanitizer.engine import isolate_primary_object
+            from pixelgen.sanitizer.sockets import straighten_weapon_raw
+
+            w_raw_arr = np.asarray(raw_sheet, dtype=np.uint8)
+            w_nobg = remove_background_semantic(w_raw_arr)
+            if san_cfg.isolate_primary_object:
+                w_nobg = isolate_primary_object(w_nobg)
+            w_straight = straighten_weapon_raw(w_nobg)
+            raw_sheet = Image.fromarray(w_straight, mode="RGBA")
+            raw_sheet.save(target_dir / f"{recipe.name}_straight_raw.png", format="PNG")
 
         san_cfg.pivot = arch.default_pivot
         spec = SpriteSpec(
