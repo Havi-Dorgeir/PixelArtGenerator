@@ -1,4 +1,4 @@
-﻿"""Data-driven ComfyUI API workflow graph builders driven by YAML StylePreset definitions."""
+"""Data-driven ComfyUI API workflow graph builders driven by YAML StylePreset definitions."""
 
 from __future__ import annotations
 

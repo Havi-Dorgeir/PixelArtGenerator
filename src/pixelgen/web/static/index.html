@@ -399,7 +399,7 @@
   /* Main 3-Pane Studio Workspace */
   .workspace {
     display: grid;
-    grid-template-columns: 300px 1fr 252px;
+    grid-template-columns: 300px 1fr 272px;
     gap: 6px;
     padding: 6px;
     min-height: 0;
@@ -430,6 +430,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
     overflow: hidden;
   }
 
@@ -469,6 +470,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
   .field label {
     font-family: var(--font-px);
@@ -480,6 +482,16 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
+    min-width: 0;
+  }
+  .field-row > * {
+    min-width: 0;
+  }
+  #exportPane .px-btn {
+    white-space: normal;
+    text-align: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   input[type="text"], input[type="number"], select, textarea {
@@ -792,6 +804,163 @@
     box-shadow: 0 1px 0 var(--panel-hi);
     margin: 2px 0;
   }
+
+  /* Retro Pixel Progress Banner */
+  .progress-banner {
+    background: var(--title-bg);
+    border-bottom: 2px solid var(--panel-edge);
+    box-shadow: inset 2px 2px 0 var(--panel-hi), inset -2px -2px 0 var(--panel-lo);
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .progress-banner.inline-banner {
+    border: 2px solid var(--panel-edge);
+    margin-top: 2px;
+  }
+  .progress-banner.done {
+    background: #1d3b27;
+    border-color: #0b1c11;
+    box-shadow: inset 2px 2px 0 #4ba868, inset -2px -2px 0 #102417;
+  }
+  .progress-banner.error {
+    background: #471c22;
+    border-color: #1c080a;
+    box-shadow: inset 2px 2px 0 #c44956, inset -2px -2px 0 #260d10;
+  }
+  .progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-family: var(--font-px);
+    font-size: 10px;
+    color: var(--gold);
+    text-shadow: 1px 1px 0 var(--panel-edge);
+  }
+  .progress-banner.done .progress-head { color: #a7f5a0; }
+  .progress-banner.error .progress-head { color: #ffb3b8; }
+  .progress-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .progress-spinner {
+    display: inline-block;
+    width: 14px;
+    text-align: center;
+    color: var(--teal-hi);
+    font-size: 12px;
+  }
+  .progress-banner.done .progress-spinner { color: #6bc45a; }
+  .progress-banner.error .progress-spinner { color: #ff6b73; }
+  .progress-timer {
+    color: var(--text);
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .progress-bar-track {
+    height: 12px;
+    background: var(--well);
+    border: 2px solid var(--panel-edge);
+    box-shadow: inset 2px 2px 0 var(--well-lo);
+    position: relative;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--amber) 0px,
+      var(--amber) 8px,
+      var(--amber-lo) 8px,
+      var(--amber-lo) 10px
+    );
+    box-shadow: inset 0 2px 0 var(--amber-hi);
+    transition: width 0.25s steps(6);
+  }
+  .progress-banner.done .progress-bar-fill {
+    background: repeating-linear-gradient(
+      90deg,
+      #5ec454 0px,
+      #5ec454 8px,
+      #2f7a29 8px,
+      #2f7a29 10px
+    );
+    box-shadow: inset 0 2px 0 #9df095;
+  }
+  .progress-banner.error .progress-bar-fill {
+    background: repeating-linear-gradient(
+      90deg,
+      #d95050 0px,
+      #d95050 8px,
+      #7a2222 8px,
+      #7a2222 10px
+    );
+    box-shadow: inset 0 2px 0 #ff8a8a;
+  }
+
+  /* Retro Toast Notifications */
+  .toast-box {
+    position: fixed;
+    right: 12px;
+    bottom: 34px;
+    z-index: 150;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 340px;
+    pointer-events: none;
+  }
+  .toast {
+    pointer-events: auto;
+    cursor: pointer;
+    padding: 8px 10px;
+    background: var(--panel);
+    color: var(--text);
+    border: 2px solid var(--panel-edge);
+    box-shadow:
+      inset 2px 2px 0 var(--panel-hi),
+      inset -2px -2px 0 var(--panel-lo),
+      4px 4px 0 rgba(0, 0, 0, 0.55);
+    font-family: var(--font-px);
+    font-size: 9px;
+    line-height: 1.4;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .toast.ok {
+    background: #23452d;
+    color: #e6ffe3;
+    box-shadow:
+      inset 2px 2px 0 #5ec454,
+      inset -2px -2px 0 #122618,
+      4px 4px 0 rgba(0, 0, 0, 0.55);
+  }
+  .toast.err {
+    background: #541d24;
+    color: #ffe6e8;
+    box-shadow:
+      inset 2px 2px 0 #e05c67,
+      inset -2px -2px 0 #290c10,
+      4px 4px 0 rgba(0, 0, 0, 0.55);
+  }
+  .toast.info {
+    background: #1f3d47;
+    color: #e3f9ff;
+    box-shadow:
+      inset 2px 2px 0 var(--teal-hi),
+      inset -2px -2px 0 var(--teal-lo),
+      4px 4px 0 rgba(0, 0, 0, 0.55);
+  }
 </style>
 </head>
 <body>
@@ -1069,6 +1238,14 @@
           ⚡ FORGE 2D SIDE-VIEW
         </button>
 
+        <div class="progress-banner inline-banner hidden" id="sideProgressBanner">
+          <div class="progress-head">
+            <span class="progress-left"><span class="progress-spinner">◐</span><span class="progress-stage">STAGE: Initializing...</span></span>
+            <span class="progress-timer">0.0s</span>
+          </div>
+          <div class="progress-bar-track"><div class="progress-bar-fill"></div></div>
+        </div>
+
         <div class="log-box bevel-in" id="sideLogBox" style="height:104px; margin-top:2px;">&gt; Side-View 2D Studio ready. Forge via SDXL or drop a local PNG for instant 0-GPU platformer rigging.</div>
       </div>
     </section>
@@ -1245,6 +1422,13 @@
         <span>BATCH QUEUE CONSOLE</span>
         <span id="batchJobBadge" class="badge">IDLE</span>
       </div>
+      <div class="progress-banner hidden" id="batchProgressBanner">
+        <div class="progress-head">
+          <span class="progress-left"><span class="progress-spinner">◐</span><span class="progress-stage">STAGE: Batch Queue...</span></span>
+          <span class="progress-timer">0.0s</span>
+        </div>
+        <div class="progress-bar-track"><div class="progress-bar-fill"></div></div>
+      </div>
       <div class="log-box bevel-in" id="batchLogBox" style="flex:1; height:auto;">&gt; Select a YAML manifest or paste custom YAML, then click RUN BATCH.</div>
     </section>
 
@@ -1303,6 +1487,13 @@
         <button class="px-btn sm" id="btnPixelFix" data-i18n="btn_fix" onclick="togglePixelFix()">✏ Fix</button>
         <button class="px-btn sm amber hidden" id="btnSaveFrame" data-i18n="btn_save_frame" onclick="saveFixedFrame()">💾 Save</button>
       </div>
+      <div class="progress-banner hidden" id="forgeProgressBanner">
+        <div class="progress-head">
+          <span class="progress-left"><span class="progress-spinner">◐</span><span class="progress-stage">STAGE: Initializing...</span></span>
+          <span class="progress-timer">0.0s</span>
+        </div>
+        <div class="progress-bar-track"><div class="progress-bar-fill"></div></div>
+      </div>
       <div class="canvas-stage bg-checker" id="canvasStage">
         <canvas id="previewCanvas" width="256" height="256"></canvas>
       </div>
@@ -1360,7 +1551,7 @@
               <option value="bounce">bounce</option>
               <option value="pulse">pulse</option>
             </select>
-            <button class="px-btn sm" data-i18n="btn_apply" onclick="applyRerig()">Apply</button>
+            <button class="px-btn sm" id="btnApplyRerig" data-i18n="btn_apply" onclick="applyRerig()">Apply</button>
           </div>
           <label class="check-row"><input type="checkbox" id="rerigIsolate" checked /> <span data-i18n="lbl_isolate">Isolate Primary</span></label>
         </div>
@@ -1381,7 +1572,7 @@
               <option value="nearest">Nearest</option>
               <option value="ramp">Ramp</option>
             </select>
-            <button class="px-btn sm" data-i18n="btn_recolor" onclick="applyRecolor()">Recolor</button>
+            <button class="px-btn sm" id="btnApplyRecolor" data-i18n="btn_recolor" onclick="applyRecolor()">Recolor</button>
           </div>
         </div>
 
@@ -1389,11 +1580,11 @@
 
         <div class="field">
           <label data-i18n="lbl_engine_export">Game Engine Export</label>
-          <button class="px-btn amber" style="width:100%;" onclick="exportAsset('unreal')">Unreal 5 (Paper2D)</button>
-          <button class="px-btn teal" style="width:100%; margin-top:4px;" onclick="exportAsset('godot')">Godot 4 (.tres)</button>
+          <button class="px-btn amber" id="btnExportUnreal" style="width:100%;" onclick="exportAsset('unreal')">Unreal 5 (Paper2D)</button>
+          <button class="px-btn teal" id="btnExportGodot" style="width:100%; margin-top:4px;" onclick="exportAsset('godot')">Godot 4 (.tres)</button>
           <div class="field-row" style="margin-top:4px;">
             <input type="number" id="unityPpu" value="32" min="8" max="256" title="Unity Pixels Per Unit" />
-            <button class="px-btn teal" onclick="exportAsset('unity')">Unity .meta</button>
+            <button class="px-btn teal" id="btnExportUnity" onclick="exportAsset('unity')">Unity .meta</button>
           </div>
         </div>
 
@@ -1493,6 +1684,9 @@
   </div>
 </div>
 
+<!-- RETRO TOAST NOTIFICATIONS -->
+<div id="toastBox" class="toast-box" aria-live="polite"></div>
+
 <script>
 const state = {
   tab: 'forge',
@@ -1542,105 +1736,198 @@ const state = {
 
 function log(msg) {
   const box = document.getElementById('logBox');
+  if (!box) return;
   box.textContent += '\n' + msg;
   box.scrollTop = box.scrollHeight;
 }
 
 function setStatus(msg) {
-  document.getElementById('statusLeft').textContent = msg;
+  const el = document.getElementById('statusLeft');
+  if (el) el.textContent = msg;
 }
 
-/* ---------- INIT ---------- */
-async function init() {
-  const [metaRes, assetsRes] = await Promise.all([
-    fetch('/api/meta').then(r => r.json()),
-    fetch('/api/assets').then(r => r.json()),
-  ]);
-  state.meta = metaRes;
-  state.assets = assetsRes.assets || [];
-  state.propDirs = assetsRes.prop_dirs || [];
-  state.parallaxDirs = assetsRes.parallax_dirs || [];
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
-  // ComfyUI LED
+function encodeRelPath(rel) {
+  return String(rel || '').split('/').map(encodeURIComponent).join('/');
+}
+
+async function parseJsonSafe(resp) {
+  const text = await resp.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { detail: text.slice(0, 220) };
+  }
+}
+
+/* ---------- RETRO TOAST NOTIFICATIONS ---------- */
+function showToast(msg, type = 'ok', durationMs = 4000) {
+  const box = document.getElementById('toastBox');
+  if (!box) return;
+  const el = document.createElement('div');
+  const icon = type === 'err' ? '✗' : (type === 'info' ? 'ℹ' : '✓');
+  el.className = `toast ${type}`;
+  el.innerHTML = `<span style="font-size:11px;">${icon}</span><span>${escapeHtml(msg)}</span>`;
+  const remove = () => {
+    if (el.parentNode) el.parentNode.removeChild(el);
+  };
+  el.onclick = remove;
+  box.appendChild(el);
+  while (box.children.length > 5) {
+    box.removeChild(box.firstChild);
+  }
+  setTimeout(remove, durationMs);
+}
+
+/* ---------- LIVE BUTTON BUSY STATE ---------- */
+function setButtonBusy(btnOrId, busy, busyLabel = '⏳ WORKING...') {
+  const btn = typeof btnOrId === 'string' ? document.getElementById(btnOrId) : btnOrId;
+  if (!btn) return;
+  if (busy) {
+    if (btn.dataset.busy !== '1') {
+      btn.dataset.origLabel = btn.textContent;
+      btn.dataset.busy = '1';
+    }
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.origLabel !== undefined) {
+      btn.textContent = btn.dataset.origLabel;
+      delete btn.dataset.origLabel;
+    }
+    delete btn.dataset.busy;
+  }
+}
+
+/* ---------- RETRO PIXEL PROGRESS BANNER ---------- */
+const _SPINNER_FRAMES = ['◐', '◓', '◑', '◒'];
+const _progressBanners = {};
+
+function startProgressBanner(bannerId, initialStage = 'Initializing') {
+  const el = document.getElementById(bannerId);
+  if (!el) return;
+  const prev = _progressBanners[bannerId];
+  if (prev) {
+    if (prev.interval) clearInterval(prev.interval);
+    if (prev.hideTimer) clearTimeout(prev.hideTimer);
+  }
+  el.classList.remove('hidden', 'done', 'error');
+  const spinEl = el.querySelector('.progress-spinner');
+  const stageEl = el.querySelector('.progress-stage');
+  const timerEl = el.querySelector('.progress-timer');
+  const fillEl = el.querySelector('.progress-bar-fill');
+
+  const ctx = {
+    startedAt: performance.now(),
+    spinIdx: 0,
+    interval: null,
+    hideTimer: null,
+  };
+  if (spinEl) spinEl.textContent = _SPINNER_FRAMES[0];
+  if (stageEl) stageEl.textContent = `STAGE: ${initialStage}...`;
+  if (timerEl) timerEl.textContent = '0.0s';
+  if (fillEl) fillEl.style.width = '6%';
+
+  ctx.interval = setInterval(() => {
+    ctx.spinIdx = (ctx.spinIdx + 1) % _SPINNER_FRAMES.length;
+    if (spinEl) spinEl.textContent = _SPINNER_FRAMES[ctx.spinIdx];
+    const sec = ((performance.now() - ctx.startedAt) / 1000).toFixed(1);
+    if (timerEl) timerEl.textContent = `${sec}s`;
+  }, 120);
+  _progressBanners[bannerId] = ctx;
+}
+
+function updateProgressBanner(bannerId, stage, progressPct, serverElapsedSec) {
+  const el = document.getElementById(bannerId);
+  const ctx = _progressBanners[bannerId];
+  if (!el) return;
+  const stageEl = el.querySelector('.progress-stage');
+  const fillEl = el.querySelector('.progress-bar-fill');
+  if (stageEl && stage) stageEl.textContent = `STAGE: ${stage}...`;
+  if (fillEl && typeof progressPct === 'number') {
+    fillEl.style.width = `${Math.max(4, Math.min(100, Math.round(progressPct)))}%`;
+  }
+  if (ctx && typeof serverElapsedSec === 'number' && Number.isFinite(serverElapsedSec)) {
+    const localSec = (performance.now() - ctx.startedAt) / 1000;
+    if (Math.abs(localSec - serverElapsedSec) > 1.5) {
+      ctx.startedAt = performance.now() - serverElapsedSec * 1000;
+    }
+  }
+}
+
+function finishProgressBanner(bannerId, ok, summaryText, elapsedSec) {
+  const el = document.getElementById(bannerId);
+  if (!el) return;
+  const ctx = _progressBanners[bannerId];
+  if (ctx) {
+    if (ctx.interval) clearInterval(ctx.interval);
+    if (ctx.hideTimer) clearTimeout(ctx.hideTimer);
+    ctx.interval = null;
+  }
+  el.classList.remove('hidden', 'done', 'error');
+  el.classList.add(ok ? 'done' : 'error');
+  const spinEl = el.querySelector('.progress-spinner');
+  const stageEl = el.querySelector('.progress-stage');
+  const timerEl = el.querySelector('.progress-timer');
+  const fillEl = el.querySelector('.progress-bar-fill');
+  if (spinEl) spinEl.textContent = ok ? '✓' : '✗';
+  if (stageEl) stageEl.textContent = ok ? summaryText : `ERROR: ${summaryText}`;
+  if (timerEl && elapsedSec !== undefined) timerEl.textContent = `${Number(elapsedSec).toFixed(1)}s`;
+  if (fillEl) fillEl.style.width = '100%';
+  if (ok) {
+    const hideTimer = setTimeout(() => {
+      el.classList.add('hidden');
+      el.classList.remove('done');
+    }, 4000);
+    if (ctx) ctx.hideTimer = hideTimer;
+    else _progressBanners[bannerId] = { hideTimer };
+  }
+}
+
+/* ---------- COMFYUI HEALTH LED AUTO-REFRESH ---------- */
+function updateComfyLed(online) {
   const led = document.getElementById('comfyLed');
   const st = document.getElementById('comfyStatus');
-  if (metaRes.comfy_online) {
+  if (!led || !st) return;
+  if (online) {
     led.classList.add('on');
     st.textContent = 'ComfyUI: ONLINE';
   } else {
     led.classList.remove('on');
     st.textContent = 'ComfyUI: AUTO-START';
   }
+}
 
-  // Style presets with clear human-readable labels
-  const PALETTE_LABELS = {
-    vampire_32: 'Vampire Gothic (32 colors)',
-    gothic_night_16: 'Gothic Night Stone & Pine (16)',
-    valhalla_24: 'AC Valhalla Nordic Slate (24)',
-    valhalla_forest_20: 'AC Valhalla Forest (20)',
-    valhalla_autumn_20: 'AC Valhalla Autumn (20)',
-    valhalla_frost_20: 'AC Valhalla Frost & Snow (20)',
-    pico8_16: 'PICO-8 Fantasy Console (16)',
-    cyberpunk_16: 'Cyberpunk Neon Sci-Fi (16)',
-    cozy_pastel_20: 'Cozy Pastel RPG (20)',
-    gameboy_4: 'Game Boy Classic (4)',
-    downwell_3: 'Downwell High-Contrast (3)',
-  };
-  const styleOpts = metaRes.styles
-    .map(s => `<option value="${s.name}" title="${s.name}">${s.description || s.name}</option>`)
-    .join('');
-  const fStyle = document.getElementById('fStyle');
-  fStyle.innerHTML = styleOpts;
-  if (metaRes.styles.some(s => s.name === 'snes_topdown')) {
-    fStyle.value = 'snes_topdown';
-  }
-  const sideStyle = document.getElementById('sideStyle');
-  if (sideStyle) {
-    sideStyle.innerHTML = styleOpts;
-    if (metaRes.styles.some(s => s.name === 'sidescroller_gothic')) {
-      sideStyle.value = 'sidescroller_gothic';
+async function refreshComfyHealth() {
+  try {
+    const resp = await fetch('/api/health');
+    if (!resp.ok) return;
+    const data = await parseJsonSafe(resp);
+    if (typeof data.comfy_online === 'boolean') {
+      updateComfyLed(data.comfy_online);
     }
+  } catch {
+    // Keep last known LED state on transient network hiccup
   }
+}
 
-  // Palette swap list & VFX/Parallax selectors with clear labels
-  const palOpts = (metaRes.palettes || [])
-    .map(p => `<option value="${p}">${PALETTE_LABELS[p] || p}</option>`)
-    .join('');
-  const recPal = document.getElementById('recolorPal');
-  if (recPal && palOpts) recPal.innerHTML = palOpts;
-  const vfxPal = document.getElementById('vfxPalette');
-  if (vfxPal && palOpts) {
-    vfxPal.innerHTML = palOpts;
-    if ((metaRes.palettes || []).includes('vampire_32')) vfxPal.value = 'vampire_32';
-  }
-  const parPal = document.getElementById('parPalette');
-  if (parPal && palOpts) {
-    parPal.innerHTML = palOpts;
-    if ((metaRes.palettes || []).includes('gothic_night_16')) parPal.value = 'gothic_night_16';
-  }
-  const vfxEff = document.getElementById('vfxEffect');
-  if (vfxEff && Array.isArray(metaRes.vfx_presets) && metaRes.vfx_presets.length) {
-    vfxEff.innerHTML = metaRes.vfx_presets.map(p => `<option value="${p}">${p}</option>`).join('');
-  }
+/* ---------- INIT ---------- */
+let _staticListenersBound = false;
+let _healthPollStarted = false;
 
-  // Anim chips
-  const chipsEl = document.getElementById('animChips');
-  chipsEl.innerHTML = metaRes.animations.map(a => {
-    const on = state.selectedAnims.has(a) ? 'on' : '';
-    return `<button type="button" class="chip ${on}" data-anim="${a}" onclick="toggleAnimChip('${a}', this)">${a}</button>`;
-  }).join('');
-
-  // Side-View 2D platformer anim chips
-  const sideAnims = (Array.isArray(metaRes.sidescroller_animations) && metaRes.sidescroller_animations.length)
-    ? metaRes.sidescroller_animations
-    : ['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death'];
-  state.sideSelectedAnims = new Set(sideAnims);
-  const sideChipsEl = document.getElementById('sideAnimChips');
-  if (sideChipsEl) {
-    sideChipsEl.innerHTML = sideAnims.map(a =>
-      `<button type="button" class="chip on" data-side-anim="${a}" onclick="toggleSideAnimChip('${a}', this)">${a}</button>`
-    ).join('');
-  }
+function bindStaticListenersOnce() {
+  if (_staticListenersBound) return;
+  _staticListenersBound = true;
 
   // Mode buttons
   document.querySelectorAll('#modeGrid button').forEach(btn => {
@@ -1650,15 +1937,17 @@ async function init() {
   // Dropzone
   const dz = document.getElementById('dropzone');
   const fileIn = document.getElementById('fUpload');
-  dz.onclick = () => fileIn.click();
-  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
-  dz.ondragleave = () => dz.classList.remove('drag');
-  dz.ondrop = (e) => {
-    e.preventDefault();
-    dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) setUploadFile(e.dataTransfer.files[0]);
-  };
-  fileIn.onchange = () => { if (fileIn.files[0]) setUploadFile(fileIn.files[0]); };
+  if (dz && fileIn) {
+    dz.onclick = () => fileIn.click();
+    dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('drag'); };
+    dz.ondragleave = () => dz.classList.remove('drag');
+    dz.ondrop = (e) => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+      if (e.dataTransfer.files[0]) setUploadFile(e.dataTransfer.files[0]);
+    };
+    fileIn.onchange = () => { if (fileIn.files[0]) setUploadFile(fileIn.files[0]); };
+  }
 
   // Side-View Dropzone (0-GPU optional PNG)
   const sdz = document.getElementById('sideDropzone');
@@ -1675,14 +1964,126 @@ async function init() {
     sFileIn.onchange = () => { if (sFileIn.files[0]) setSideUploadFile(sFileIn.files[0]); };
   }
 
-  populateSelectors();
-  renderGallery();
-  loadManifests();
   setupViewportInteractions();
-  if (state.assets.length > 0) {
-    selectAsset(state.assets[0]);
-  }
   requestAnimationFrame(animLoop);
+}
+
+async function init(attempt = 1) {
+  bindStaticListenersOnce();
+  try {
+    const [metaResp, assetsResp] = await Promise.all([
+      fetch('/api/meta'),
+      fetch('/api/assets'),
+    ]);
+    if (!metaResp.ok) throw new Error(`/api/meta returned HTTP ${metaResp.status}`);
+    if (!assetsResp.ok) throw new Error(`/api/assets returned HTTP ${assetsResp.status}`);
+    const [metaRes, assetsRes] = await Promise.all([
+      parseJsonSafe(metaResp),
+      parseJsonSafe(assetsResp),
+    ]);
+    state.meta = metaRes;
+    state.assets = assetsRes.assets || [];
+    state.propDirs = assetsRes.prop_dirs || [];
+    state.parallaxDirs = assetsRes.parallax_dirs || [];
+
+    // ComfyUI LED
+    updateComfyLed(!!metaRes.comfy_online);
+    if (!_healthPollStarted) {
+      _healthPollStarted = true;
+      setInterval(refreshComfyHealth, 12000);
+    }
+
+    // Style presets with clear human-readable labels
+    const PALETTE_LABELS = {
+      vampire_32: 'Vampire Gothic (32 colors)',
+      gothic_night_16: 'Gothic Night Stone & Pine (16)',
+      valhalla_24: 'AC Valhalla Nordic Slate (24)',
+      valhalla_forest_20: 'AC Valhalla Forest (20)',
+      valhalla_autumn_20: 'AC Valhalla Autumn (20)',
+      valhalla_frost_20: 'AC Valhalla Frost & Snow (20)',
+      pico8_16: 'PICO-8 Fantasy Console (16)',
+      cyberpunk_16: 'Cyberpunk Neon Sci-Fi (16)',
+      cozy_pastel_20: 'Cozy Pastel RPG (20)',
+      gameboy_4: 'Game Boy Classic (4)',
+      downwell_3: 'Downwell High-Contrast (3)',
+    };
+    const styleOpts = (metaRes.styles || [])
+      .map(s => `<option value="${escapeHtml(s.name)}" title="${escapeHtml(s.name)}">${escapeHtml(s.description || s.name)}</option>`)
+      .join('');
+    const fStyle = document.getElementById('fStyle');
+    fStyle.innerHTML = styleOpts;
+    if ((metaRes.styles || []).some(s => s.name === 'snes_topdown')) {
+      fStyle.value = 'snes_topdown';
+    }
+    const sideStyle = document.getElementById('sideStyle');
+    if (sideStyle) {
+      sideStyle.innerHTML = styleOpts;
+      if ((metaRes.styles || []).some(s => s.name === 'sidescroller_gothic')) {
+        sideStyle.value = 'sidescroller_gothic';
+      }
+    }
+
+    // Palette swap list & VFX/Parallax selectors with clear labels
+    const palOpts = (metaRes.palettes || [])
+      .map(p => `<option value="${escapeHtml(p)}">${escapeHtml(PALETTE_LABELS[p] || p)}</option>`)
+      .join('');
+    const recPal = document.getElementById('recolorPal');
+    if (recPal && palOpts) recPal.innerHTML = palOpts;
+    const vfxPal = document.getElementById('vfxPalette');
+    if (vfxPal && palOpts) {
+      vfxPal.innerHTML = palOpts;
+      if ((metaRes.palettes || []).includes('vampire_32')) vfxPal.value = 'vampire_32';
+    }
+    const parPal = document.getElementById('parPalette');
+    if (parPal && palOpts) {
+      parPal.innerHTML = palOpts;
+      if ((metaRes.palettes || []).includes('gothic_night_16')) parPal.value = 'gothic_night_16';
+    }
+    const vfxEff = document.getElementById('vfxEffect');
+    if (vfxEff && Array.isArray(metaRes.vfx_presets) && metaRes.vfx_presets.length) {
+      vfxEff.innerHTML = metaRes.vfx_presets.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    }
+
+    // Anim chips
+    const chipsEl = document.getElementById('animChips');
+    chipsEl.innerHTML = (metaRes.animations || []).map(a => {
+      const on = state.selectedAnims.has(a) ? 'on' : '';
+      return `<button type="button" class="chip ${on}" data-anim="${escapeHtml(a)}" onclick="toggleAnimChip('${escapeHtml(a)}', this)">${escapeHtml(a)}</button>`;
+    }).join('');
+
+    // Side-View 2D platformer anim chips
+    const sideAnims = (Array.isArray(metaRes.sidescroller_animations) && metaRes.sidescroller_animations.length)
+      ? metaRes.sidescroller_animations
+      : ['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death'];
+    state.sideSelectedAnims = new Set(sideAnims);
+    const sideChipsEl = document.getElementById('sideAnimChips');
+    if (sideChipsEl) {
+      sideChipsEl.innerHTML = sideAnims.map(a =>
+        `<button type="button" class="chip on" data-side-anim="${escapeHtml(a)}" onclick="toggleSideAnimChip('${escapeHtml(a)}', this)">${escapeHtml(a)}</button>`
+      ).join('');
+    }
+
+    populateSelectors();
+    renderGallery();
+    loadManifests();
+    if (state.assets.length > 0) {
+      selectAsset(state.assets[0]);
+    }
+    if (attempt > 1) {
+      showToast('Connected to PixelGen Forge server', 'ok');
+      setStatus(`Connected · Loaded ${state.assets.length} assets`);
+    }
+  } catch (err) {
+    if (attempt < 10) {
+      setStatus(`Server warming up — retrying (${attempt}/10)...`);
+      if (attempt === 1) log(`> [INIT] Waiting for backend server (${err.message})...`);
+      setTimeout(() => init(attempt + 1), 1500);
+    } else {
+      log(`> [INIT ERROR] Could not reach backend: ${err.message}`);
+      setStatus('Backend unreachable — refresh page when server is up');
+      showToast(`Server unreachable: ${err.message}`, 'err', 6000);
+    }
+  }
 }
 
 function setUploadFile(file) {
@@ -1733,36 +2134,35 @@ function toggleSideAnimChip(anim, btn) {
 }
 
 /* ---------- TABS & MODES ---------- */
+const ALL_WORKSPACE_PANES = [
+  'forgePane', 'viewportPane', 'sidePane', 'sideSandboxPane',
+  'galleryPane', 'vfxPane', 'parallaxPreviewPane',
+  'batchPane', 'batchLogPane', 'exportPane',
+  'sandboxControlsPane', 'sandboxFramePane',
+];
+
+const TAB_CONFIG = {
+  forge:   { cls: '',             tabId: 'tabForge',   panes: ['forgePane', 'viewportPane', 'exportPane'] },
+  side:    { cls: ' side-mode',   tabId: 'tabSide',    panes: ['sidePane', 'sideSandboxPane'] },
+  gallery: { cls: ' gallery-mode',tabId: 'tabGallery', panes: ['galleryPane', 'exportPane'] },
+  vfx:     { cls: ' vfx-mode',    tabId: 'tabVfx',     panes: ['vfxPane', 'parallaxPreviewPane'] },
+  batch:   { cls: ' batch-mode',  tabId: 'tabBatch',   panes: ['batchPane', 'batchLogPane'] },
+  sandbox: { cls: ' sandbox-mode',tabId: 'tabSandbox', panes: ['sandboxControlsPane', 'sandboxFramePane'] },
+};
+
 function switchTab(tab) {
+  const cfg = TAB_CONFIG[tab] || TAB_CONFIG.forge;
   state.tab = tab;
   const ws = document.getElementById('workspace');
-  ws.className = 'workspace' + (
-    tab === 'side' ? ' side-mode' :
-    tab === 'gallery' ? ' gallery-mode' :
-    tab === 'vfx' ? ' vfx-mode' :
-    tab === 'sandbox' ? ' sandbox-mode' :
-    tab === 'batch' ? ' batch-mode' : ''
-  );
+  ws.className = 'workspace' + cfg.cls;
 
-  document.getElementById('tabForge').classList.toggle('active', tab === 'forge');
-  document.getElementById('tabSide').classList.toggle('active', tab === 'side');
-  document.getElementById('tabGallery').classList.toggle('active', tab === 'gallery');
-  document.getElementById('tabVfx').classList.toggle('active', tab === 'vfx');
-  document.getElementById('tabBatch').classList.toggle('active', tab === 'batch');
-  document.getElementById('tabSandbox').classList.toggle('active', tab === 'sandbox');
-
-  document.getElementById('forgePane').classList.toggle('hidden', tab !== 'forge');
-  document.getElementById('viewportPane').classList.toggle('hidden', tab !== 'forge');
-  document.getElementById('sidePane').classList.toggle('hidden', tab !== 'side');
-  document.getElementById('sideSandboxPane').classList.toggle('hidden', tab !== 'side');
-  document.getElementById('galleryPane').classList.toggle('hidden', tab !== 'gallery');
-  document.getElementById('vfxPane').classList.toggle('hidden', tab !== 'vfx');
-  document.getElementById('parallaxPreviewPane').classList.toggle('hidden', tab !== 'vfx');
-  document.getElementById('batchPane').classList.toggle('hidden', tab !== 'batch');
-  document.getElementById('batchLogPane').classList.toggle('hidden', tab !== 'batch');
-  document.getElementById('exportPane').classList.toggle('hidden', tab === 'sandbox' || tab === 'batch' || tab === 'vfx' || tab === 'side');
-  document.getElementById('sandboxControlsPane').classList.toggle('hidden', tab !== 'sandbox');
-  document.getElementById('sandboxFramePane').classList.toggle('hidden', tab !== 'sandbox');
+  for (const [k, v] of Object.entries(TAB_CONFIG)) {
+    document.getElementById(v.tabId)?.classList.toggle('active', k === tab);
+  }
+  const visibleSet = new Set(cfg.panes);
+  for (const paneId of ALL_WORKSPACE_PANES) {
+    document.getElementById(paneId)?.classList.toggle('hidden', !visibleSet.has(paneId));
+  }
 
   if (tab === 'gallery') renderGallery();
   if (tab === 'vfx') renderParallaxCanvas();
@@ -1798,13 +2198,40 @@ function setMode(mode) {
 
 /* ---------- ASSETS & GALLERY ---------- */
 async function loadAssets() {
-  const res = await fetch('/api/assets').then(r => r.json());
-  state.assets = res.assets || [];
-  state.propDirs = res.prop_dirs || [];
-  state.parallaxDirs = res.parallax_dirs || [];
-  populateSelectors();
-  renderGallery();
-  setStatus(`Loaded ${state.assets.length} assets from output/`);
+  try {
+    const resp = await fetch('/api/assets');
+    const res = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(res.detail || `HTTP ${resp.status}`);
+    state.assets = res.assets || [];
+    state.propDirs = res.prop_dirs || [];
+    state.parallaxDirs = res.parallax_dirs || [];
+    populateSelectors();
+    renderGallery();
+    setStatus(`Loaded ${state.assets.length} assets from output/`);
+  } catch (err) {
+    log('> [ASSETS ERROR] ' + err.message);
+    setStatus('Failed to load assets: ' + err.message);
+    showToast(`Failed to refresh assets: ${err.message}`, 'err');
+  }
+}
+
+function clearSelectedAsset() {
+  state.selected = null;
+  state.sheetImg = null;
+  state.rawImg = null;
+  state.normalImg = null;
+  if (state.pixelFixMode) setPixelFixMode(false);
+  document.getElementById('vpTitle').textContent = 'LIVE PIXEL VIEWPORT';
+  document.getElementById('vpDims').textContent = 'NO ASSET';
+  document.getElementById('vpTagSelect').innerHTML = '';
+  document.getElementById('assetStats').innerHTML = `
+    <div style="color:var(--gold); font-family:var(--font-px); font-size:10px;">No Asset Selected</div>
+    <div style="color:var(--text-dim); margin-top:4px;">Pick any sprite in Gallery or forge a new asset.</div>`;
+  document.getElementById('swatchGrid').innerHTML = '';
+  document.getElementById('timelineCells').innerHTML = '';
+  document.getElementById('frameCounter').textContent = 'Frame 0 / 0';
+  const cv = document.getElementById('previewCanvas');
+  if (cv) cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height);
 }
 
 function populateSelectors() {
@@ -2468,9 +2895,19 @@ function animLoop(ts) {
 /* ---------- ACTIONS ---------- */
 async function freeVram() {
   setStatus('Flushing ComfyUI VRAM...');
-  const res = await fetch('/api/comfy/free-vram', { method: 'POST' }).then(r => r.json());
-  log(res.ok ? '> [VRAM] ComfyUI models unloaded & CUDA cache flushed.' : '> [VRAM] ComfyUI not running.');
-  setStatus(res.ok ? 'VRAM flushed' : 'ComfyUI offline');
+  try {
+    const resp = await fetch('/api/comfy/free-vram', { method: 'POST' });
+    const res = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(res.detail || `HTTP ${resp.status}`);
+    log(res.ok ? '> [VRAM] ComfyUI models unloaded & CUDA cache flushed.' : '> [VRAM] ComfyUI not running.');
+    setStatus(res.ok ? 'VRAM flushed' : 'ComfyUI offline');
+    showToast(res.ok ? 'VRAM flushed & models unloaded' : 'ComfyUI is offline', res.ok ? 'ok' : 'info');
+    refreshComfyHealth();
+  } catch (err) {
+    log('> [VRAM ERROR] ' + err.message);
+    setStatus('VRAM flush error: ' + err.message);
+    showToast(`VRAM error: ${err.message}`, 'err');
+  }
 }
 
 async function startGenerate() {
@@ -2498,110 +2935,170 @@ async function startGenerate() {
   fd.append('weapon_scale', document.getElementById('fWeaponScale').value || '1.0');
   if (state.uploadFile) fd.append('upload', state.uploadFile);
 
-  const btn = document.getElementById('btnGenerate');
-  btn.disabled = true;
+  setButtonBusy('btnGenerate', true, '⏳ WORKING...');
   document.getElementById('jobBadge').textContent = 'RUNNING';
+  startProgressBanner('forgeProgressBanner', 'Initializing');
   setStatus('Forging asset...');
 
   try {
     const resp = await fetch('/api/generate', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Generation request failed');
     state.activeJob = data.job_id;
-    pollJob(data.job_id);
+    pollJob(data.job_id, 0);
   } catch (err) {
     log('> [ERROR] ' + err.message);
-    btn.disabled = false;
+    setButtonBusy('btnGenerate', false);
     document.getElementById('jobBadge').textContent = 'ERROR';
+    finishProgressBanner('forgeProgressBanner', false, err.message);
+    setStatus('Forge error: ' + err.message);
+    showToast(`Forge failed: ${err.message}`, 'err', 5000);
   }
 }
 
-async function pollJob(jobId) {
-  const res = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
-  const box = document.getElementById('logBox');
-  box.textContent = (res.logs || []).join('\n');
-  box.scrollTop = box.scrollHeight;
-  document.getElementById('jobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+async function pollJob(jobId, errCount = 0) {
+  try {
+    const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    const res = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(res.detail || `Job poll HTTP ${resp.status}`);
 
-  if (res.status === 'running') {
-    setTimeout(() => pollJob(jobId), 700);
-    return;
-  }
-  document.getElementById('btnGenerate').disabled = false;
-  if (res.status === 'done') {
-    setStatus(`Forged '${res.name}' in ${res.elapsed_sec}s`);
-    await loadAssets();
-    const created = state.assets.find(a => a.rel_dir === res.result_dir_rel);
-    if (created) selectAsset(created);
-  } else {
-    setStatus(`Error: ${res.error}`);
+    const box = document.getElementById('logBox');
+    box.textContent = (res.logs || []).join('\n');
+    box.scrollTop = box.scrollHeight;
+    document.getElementById('jobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+
+    if (res.status === 'running') {
+      updateProgressBanner('forgeProgressBanner', res.stage || 'Generating', res.progress_pct, res.elapsed_sec);
+      setTimeout(() => pollJob(jobId, 0), 700);
+      return;
+    }
+
+    setButtonBusy('btnGenerate', false);
+    if (res.status === 'done') {
+      finishProgressBanner('forgeProgressBanner', true, `DONE in ${res.elapsed_sec}s`, res.elapsed_sec);
+      setStatus(`Forged '${res.name}' in ${res.elapsed_sec}s`);
+      showToast(`Forged '${res.name}' in ${res.elapsed_sec}s`, 'ok');
+      await loadAssets();
+      const created = state.assets.find(a => a.rel_dir === res.result_dir_rel);
+      if (created) selectAsset(created);
+      refreshComfyHealth();
+    } else {
+      const errMsg = res.error || 'Unknown pipeline error';
+      finishProgressBanner('forgeProgressBanner', false, errMsg, res.elapsed_sec);
+      setStatus(`Error: ${errMsg}`);
+      showToast(`Forge error: ${errMsg}`, 'err', 6000);
+    }
+  } catch (err) {
+    if (errCount < 5) {
+      setTimeout(() => pollJob(jobId, errCount + 1), 1000);
+      return;
+    }
+    log('> [POLL ERROR] ' + err.message);
+    setButtonBusy('btnGenerate', false);
+    document.getElementById('jobBadge').textContent = 'ERROR';
+    finishProgressBanner('forgeProgressBanner', false, err.message);
+    setStatus('Job polling failed: ' + err.message);
+    showToast(`Lost job status: ${err.message}`, 'err', 5000);
   }
 }
 
 async function applyRerig() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const anim = document.getElementById('rerigAnim').value;
   const fd = new FormData();
   fd.append('rel_dir', state.selected.rel_dir);
   fd.append('animation', anim);
   fd.append('isolate_primary', document.getElementById('rerigIsolate').checked ? 'true' : 'false');
+  setButtonBusy('btnApplyRerig', true, '⏳ WORKING...');
   setStatus(`Applying 0-GPU '${anim}'...`);
-  const resp = await fetch('/api/rerig', { method: 'POST', body: fd });
-  const data = await resp.json();
-  if (!resp.ok) {
-    log('> [RERIG ERROR] ' + (data.detail || 'Failed'));
-    return;
+  try {
+    const resp = await fetch('/api/rerig', { method: 'POST', body: fd });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || 'Re-rig failed');
+    log(`> [RERIG] Created '${data.name}' (${anim}) in output/${data.rel_dir}`);
+    await loadAssets();
+    const created = state.assets.find(a => a.rel_dir === data.rel_dir);
+    if (created) {
+      selectAsset(created);
+      if (state.tab === 'gallery') switchTab('forge');
+    }
+    setStatus(`Re-rigged '${data.name}'`);
+    showToast(`Re-rigged '${data.name}' (${anim})`, 'ok');
+  } catch (err) {
+    log('> [RERIG ERROR] ' + err.message);
+    setStatus('Re-rig error: ' + err.message);
+    showToast(`Re-rig failed: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy('btnApplyRerig', false);
   }
-  log(`> [RERIG] Created '${data.name}' (${anim}) in output/${data.rel_dir}`);
-  await loadAssets();
-  const created = state.assets.find(a => a.rel_dir === data.rel_dir);
-  if (created) {
-    selectAsset(created);
-    if (state.tab === 'gallery') switchTab('forge');
-  }
-  setStatus(`Re-rigged '${data.name}'`);
 }
 
 async function applyRecolor() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const pal = document.getElementById('recolorPal').value;
   const mode = document.getElementById('recolorMode').value;
   const fd = new FormData();
   fd.append('rel_dir', state.selected.rel_dir);
   fd.append('palette', pal);
   fd.append('mode', mode);
+  setButtonBusy('btnApplyRecolor', true, '⏳ WORKING...');
   setStatus(`Recoloring to '${pal}' (${mode})...`);
-  const resp = await fetch('/api/recolor', { method: 'POST', body: fd });
-  const data = await resp.json();
-  if (!resp.ok) {
-    log('> [RECOLOR ERROR] ' + (data.detail || 'Failed'));
-    return;
+  try {
+    const resp = await fetch('/api/recolor', { method: 'POST', body: fd });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || 'Recolor failed');
+    log(`> [RECOLOR] Created '${data.name}' (${pal}, ${mode}) in output/${data.rel_dir}`);
+    await loadAssets();
+    const created = state.assets.find(a => a.rel_dir === data.rel_dir);
+    if (created) {
+      selectAsset(created);
+      if (state.tab === 'gallery') switchTab('forge');
+    }
+    setStatus(`Recolored '${data.name}'`);
+    showToast(`Recolored '${data.name}' (${pal})`, 'ok');
+  } catch (err) {
+    log('> [RECOLOR ERROR] ' + err.message);
+    setStatus('Recolor error: ' + err.message);
+    showToast(`Recolor failed: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy('btnApplyRecolor', false);
   }
-  log(`> [RECOLOR] Created '${data.name}' (${pal}, ${mode}) in output/${data.rel_dir}`);
-  await loadAssets();
-  const created = state.assets.find(a => a.rel_dir === data.rel_dir);
-  if (created) {
-    selectAsset(created);
-    if (state.tab === 'gallery') switchTab('forge');
-  }
-  setStatus(`Recolored '${data.name}'`);
 }
 
 async function exportAsset(engine) {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
+  const btnMap = { unreal: 'btnExportUnreal', godot: 'btnExportGodot', unity: 'btnExportUnity' };
+  const btnId = btnMap[engine];
   const fd = new FormData();
   fd.append('rel_dir', state.selected.rel_dir);
   fd.append('engine', engine);
   fd.append('ppu', document.getElementById('unityPpu').value || '32');
-  const resp = await fetch('/api/export', { method: 'POST', body: fd });
-  const data = await resp.json();
-  if (!resp.ok) {
-    log('> [EXPORT ERROR] ' + (data.detail || 'Failed'));
-    return;
+  setButtonBusy(btnId, true, '⏳ WORKING...');
+  setStatus(`Exporting '${state.selected.name}' for ${engine.toUpperCase()}...`);
+  try {
+    const resp = await fetch('/api/export', { method: 'POST', body: fd });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || 'Export failed');
+    const files = Object.entries(data.files || {}).map(([k, v]) => `${k}: ${v}`).join('\n  ');
+    log(`> [EXPORT ${engine.toUpperCase()}]\n  ${files}`);
+    setStatus(`Exported '${state.selected.name}' for ${engine.toUpperCase()}`);
+    showToast(`Exported '${state.selected.name}' to ${engine.toUpperCase()}`, 'ok');
+  } catch (err) {
+    log('> [EXPORT ERROR] ' + err.message);
+    setStatus('Export error: ' + err.message);
+    showToast(`Export failed: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy(btnId, false);
   }
-  const files = Object.entries(data.files).map(([k, v]) => `${k}: ${v}`).join('\n  ');
-  log(`> [EXPORT ${engine.toUpperCase()}]\n  ${files}`);
-  setStatus(`Exported '${state.selected.name}' for ${engine.toUpperCase()}`);
 }
 
 function sendToSandbox() {
@@ -2616,7 +3113,10 @@ function launchSandbox() {
   const ch = document.getElementById('sbChar').value;
   const ts = document.getElementById('sbTileset').value;
   const pr = document.getElementById('sbProps').value;
-  if (!ch) return;
+  if (!ch) {
+    showToast('Select or forge a character first', 'info');
+    return;
+  }
   const url = `/api/sandbox?character=${encodeURIComponent(ch)}&tileset=${encodeURIComponent(ts)}&props=${encodeURIComponent(pr)}&t=${Date.now()}`;
   document.getElementById('sandboxFrame').src = url;
   document.getElementById('sbActiveBadge').textContent = ch.toUpperCase();
@@ -2637,48 +3137,74 @@ async function startSideForge() {
   fd.append('animations', (anims.length ? anims : ['idle', 'run', 'jump', 'fall', 'crouch', 'attack', 'hit', 'death']).join(','));
   if (state.sideUploadFile) fd.append('upload', state.sideUploadFile);
 
-  const btn = document.getElementById('btnForgeSide');
-  btn.disabled = true;
+  setButtonBusy('btnForgeSide', true, '⏳ WORKING...');
   document.getElementById('sideJobBadge').textContent = 'RUNNING';
   document.getElementById('sideLogBox').textContent = '> Starting 2D Side-View forge...';
+  startProgressBanner('sideProgressBanner', state.sideUploadFile ? 'PixelSanitizer' : 'Initializing');
   setStatus('Forging 2D Side-View platformer sprite...');
 
   try {
     const resp = await fetch('/api/sidescroller', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Side-view request failed');
     state.sideJob = data.job_id;
-    pollSideJob(data.job_id);
+    pollSideJob(data.job_id, 0);
   } catch (err) {
     document.getElementById('sideLogBox').textContent += '\n> [ERROR] ' + err.message;
-    btn.disabled = false;
+    setButtonBusy('btnForgeSide', false);
     document.getElementById('sideJobBadge').textContent = 'ERROR';
+    finishProgressBanner('sideProgressBanner', false, err.message);
     setStatus('Side-View error: ' + err.message);
+    showToast(`Side-View failed: ${err.message}`, 'err', 5000);
   }
 }
 
-async function pollSideJob(jobId) {
-  const res = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
-  const box = document.getElementById('sideLogBox');
-  box.textContent = (res.logs || []).join('\n');
-  box.scrollTop = box.scrollHeight;
-  document.getElementById('sideJobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+async function pollSideJob(jobId, errCount = 0) {
+  try {
+    const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    const res = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(res.detail || `Job poll HTTP ${resp.status}`);
 
-  if (res.status === 'running') {
-    setTimeout(() => pollSideJob(jobId), 700);
-    return;
-  }
-  document.getElementById('btnForgeSide').disabled = false;
-  if (res.status === 'done') {
-    setStatus(`Forged 2D Side-View '${res.name}' in ${res.elapsed_sec}s`);
-    await loadAssets();
-    const sideSel = document.getElementById('sideSbChar');
-    if (sideSel && res.result_dir_rel) {
-      sideSel.value = res.result_dir_rel;
-      launchSideSandbox();
+    const box = document.getElementById('sideLogBox');
+    box.textContent = (res.logs || []).join('\n');
+    box.scrollTop = box.scrollHeight;
+    document.getElementById('sideJobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+
+    if (res.status === 'running') {
+      updateProgressBanner('sideProgressBanner', res.stage || 'Generating', res.progress_pct, res.elapsed_sec);
+      setTimeout(() => pollSideJob(jobId, 0), 700);
+      return;
     }
-  } else {
-    setStatus(`Side-View error: ${res.error}`);
+
+    setButtonBusy('btnForgeSide', false);
+    if (res.status === 'done') {
+      finishProgressBanner('sideProgressBanner', true, `DONE in ${res.elapsed_sec}s`, res.elapsed_sec);
+      setStatus(`Forged 2D Side-View '${res.name}' in ${res.elapsed_sec}s`);
+      showToast(`Forged 2D Side-View '${res.name}' in ${res.elapsed_sec}s`, 'ok');
+      await loadAssets();
+      const sideSel = document.getElementById('sideSbChar');
+      if (sideSel && res.result_dir_rel) {
+        sideSel.value = res.result_dir_rel;
+        launchSideSandbox();
+      }
+      refreshComfyHealth();
+    } else {
+      const errMsg = res.error || 'Unknown error';
+      finishProgressBanner('sideProgressBanner', false, errMsg, res.elapsed_sec);
+      setStatus(`Side-View error: ${errMsg}`);
+      showToast(`Side-View error: ${errMsg}`, 'err', 6000);
+    }
+  } catch (err) {
+    if (errCount < 5) {
+      setTimeout(() => pollSideJob(jobId, errCount + 1), 1000);
+      return;
+    }
+    document.getElementById('sideLogBox').textContent += '\n> [POLL ERROR] ' + err.message;
+    setButtonBusy('btnForgeSide', false);
+    document.getElementById('sideJobBadge').textContent = 'ERROR';
+    finishProgressBanner('sideProgressBanner', false, err.message);
+    setStatus('Side-View polling failed: ' + err.message);
+    showToast(`Side-View poll error: ${err.message}`, 'err', 5000);
   }
 }
 
@@ -2687,6 +3213,7 @@ function launchSideSandbox() {
   const par = document.getElementById('sideSbParallax')?.value || '';
   if (!ch) {
     setStatus('Select or forge a 2D character first');
+    showToast('Select or forge a 2D character first', 'info');
     return;
   }
   const url = `/api/platformer-sandbox?character=${encodeURIComponent(ch)}&parallax=${encodeURIComponent(par)}&t=${Date.now()}`;
@@ -2696,22 +3223,38 @@ function launchSideSandbox() {
 }
 
 async function openFolder() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const fd = new FormData();
   fd.append('rel_dir', state.selected.rel_dir);
-  await fetch('/api/open-folder', { method: 'POST', body: fd });
+  try {
+    const resp = await fetch('/api/open-folder', { method: 'POST', body: fd });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || 'Could not open folder');
+    showToast(data.ok ? `Opened folder: output/${state.selected.rel_dir}` : `Folder path: ${data.path}`, 'info');
+  } catch (err) {
+    log('> [FOLDER ERROR] ' + err.message);
+    showToast(`Open folder failed: ${err.message}`, 'err');
+  }
 }
 
 /* ---------- GALLERY PRO, NORMAL MAP, PIXEL FIX & BATCH ---------- */
 async function generateNormalMap() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const rel = state.selected.rel_dir;
+  const assetName = state.selected.name;
   const fd = new FormData();
   fd.append('rel_dir', rel);
-  setStatus(`Generating 0-GPU normal map for '${state.selected.name}'...`);
+  setButtonBusy('btnNormalMap', true, '⏳ WORKING...');
+  setStatus(`Generating 0-GPU normal map for '${assetName}'...`);
   try {
     const resp = await fetch('/api/normal-map', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Normal map failed');
     log(`> [NORMAL] Generated ${data.path}`);
     await loadAssets();
@@ -2721,59 +3264,76 @@ async function generateNormalMap() {
       setLightMode(true);
     }
     setStatus('Normal map ready — 2D Light preview enabled');
+    showToast(`Normal map generated for '${assetName}'`, 'ok');
   } catch (err) {
     log('> [NORMAL ERROR] ' + err.message);
     setStatus('Normal map error: ' + err.message);
+    showToast(`Normal map failed: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy('btnNormalMap', false);
   }
 }
 
 function downloadZip() {
-  if (!state.selected) return;
-  const url = `/api/assets/${encodeURI(state.selected.rel_dir)}/download-zip`;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
+  const url = `/api/assets/${encodeRelPath(state.selected.rel_dir)}/download-zip`;
   const a = document.createElement('a');
   a.href = url;
   a.download = `${state.selected.name}.zip`;
   a.click();
   setStatus(`Downloading ${state.selected.name}.zip...`);
+  showToast(`Downloading ${state.selected.name}.zip`, 'info');
 }
 
 function downloadGif() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const tagObj = state.selected.tags?.[state.curTagIdx];
   const tagName = tagObj && tagObj.name && tagObj.name !== 'default' && tagObj.name !== 'tileset' ? tagObj.name : '';
-  const url = `/api/assets/${encodeURI(state.selected.rel_dir)}/gif?tag=${encodeURIComponent(tagName)}&scale=6`;
+  const url = `/api/assets/${encodeRelPath(state.selected.rel_dir)}/gif?tag=${encodeURIComponent(tagName)}&scale=6`;
   const a = document.createElement('a');
   a.href = url;
   a.download = `${state.selected.name}${tagName ? '_' + tagName : ''}.gif`;
   a.click();
   setStatus(`Downloading ${a.download}...`);
+  showToast(`Downloading ${a.download}`, 'info');
 }
 
 async function packFilteredAtlas() {
   const filtered = _getFilteredGalleryAssets().slice(0, 16);
   if (!filtered.length) {
     setStatus('No visible assets to pack');
+    showToast('No visible assets to pack', 'info');
     return;
   }
   const fd = new FormData();
   fd.append('rel_dirs', filtered.map(a => a.rel_dir).join(','));
   fd.append('name', 'master_atlas');
+  setButtonBusy('btnPackAtlas', true, '⏳ WORKING...');
   setStatus(`Packing ${filtered.length} asset(s) into Master Atlas...`);
   try {
     const resp = await fetch('/api/pack-atlas', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Pack atlas failed');
     log(`> [ATLAS] Packed ${filtered.length} asset(s) -> output/${data.rel_dir} (${data.atlas_url})`);
     setStatus(`Master Atlas ready: output/${data.rel_dir}`);
+    showToast(`Packed ${filtered.length} asset(s) into Master Atlas`, 'ok');
     window.open(data.atlas_url, '_blank');
   } catch (err) {
     log('> [ATLAS ERROR] ' + err.message);
     setStatus('Pack atlas error: ' + err.message);
+    showToast(`Pack atlas failed: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy('btnPackAtlas', false);
   }
 }
 
 async function generateVfx() {
-  const btn = document.getElementById('btnGenVfx');
   const fd = new FormData();
   fd.append('name', document.getElementById('vfxName').value || 'vfx_fx');
   fd.append('effect', document.getElementById('vfxEffect').value || 'explosion');
@@ -2781,11 +3341,11 @@ async function generateVfx() {
   fd.append('frames', document.getElementById('vfxFrames').value || '8');
   fd.append('palette', document.getElementById('vfxPalette').value || 'vampire_32');
   fd.append('seed', document.getElementById('vfxSeed').value || '42');
-  btn.disabled = true;
+  setButtonBusy('btnGenVfx', true, '⏳ WORKING...');
   setStatus('Generating 0-GPU Pixel VFX...');
   try {
     const resp = await fetch('/api/vfx', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'VFX generation failed');
     log(`> [VFX] Generated '${data.name}' in output/${data.rel_dir}`);
     await loadAssets();
@@ -2797,11 +3357,13 @@ async function generateVfx() {
       switchTab('forge');
     }
     setStatus(`VFX '${data.name}' ready!`);
+    showToast(`VFX '${data.name}' generated!`, 'ok');
   } catch (err) {
     log('> [VFX ERROR] ' + err.message);
     setStatus('VFX error: ' + err.message);
+    showToast(`VFX failed: ${err.message}`, 'err');
   } finally {
-    btn.disabled = false;
+    setButtonBusy('btnGenVfx', false);
   }
 }
 
@@ -2844,7 +3406,6 @@ function renderParallaxCanvas() {
 }
 
 async function generateParallax() {
-  const btn = document.getElementById('btnGenParallax');
   const w = parseInt(document.getElementById('parWidth').value, 10) || 256;
   const h = parseInt(document.getElementById('parHeight').value, 10) || 128;
   const fd = new FormData();
@@ -2853,11 +3414,11 @@ async function generateParallax() {
   fd.append('width', String(w));
   fd.append('height', String(h));
   fd.append('seed', document.getElementById('parSeed').value || '42');
-  btn.disabled = true;
+  setButtonBusy('btnGenParallax', true, '⏳ WORKING...');
   setStatus('Generating 4-layer seamless parallax background...');
   try {
     const resp = await fetch('/api/parallax', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Parallax generation failed');
 
     const keys = ['layer_0_sky', 'layer_1_mountains', 'layer_2_forest', 'layer_3_foreground'];
@@ -2865,7 +3426,7 @@ async function generateParallax() {
     const loaded = await Promise.all(keys.map(k => new Promise((resolve, reject) => {
       const im = new Image();
       im.onload = () => resolve(im);
-      im.onerror = reject;
+      im.onerror = () => reject(new Error(`Failed to load ${k}`));
       im.src = data.layers[k] + '?t=' + ts;
     })));
     state.parallax.images = loaded;
@@ -2886,16 +3447,21 @@ async function generateParallax() {
     await loadAssets();
     log(`> [PARALLAX] Generated 4 seamless layers in output/${data.rel_dir}`);
     setStatus(`Parallax '${data.name}' ready!`);
+    showToast(`Parallax '${data.name}' generated!`, 'ok');
   } catch (err) {
     log('> [PARALLAX ERROR] ' + err.message);
     setStatus('Parallax error: ' + err.message);
+    showToast(`Parallax failed: ${err.message}`, 'err');
   } finally {
-    btn.disabled = false;
+    setButtonBusy('btnGenParallax', false);
   }
 }
 
 async function renameAsset() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const nextName = prompt('New asset name:', state.selected.name);
   if (!nextName || !nextName.trim() || nextName.trim() === state.selected.name) return;
   const fd = new FormData();
@@ -2903,38 +3469,44 @@ async function renameAsset() {
   fd.append('new_name', nextName.trim());
   try {
     const resp = await fetch('/api/assets/rename', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Rename failed');
     log(`> [RENAME] Renamed to '${data.name}' (output/${data.rel_dir})`);
     await loadAssets();
     const renamed = state.assets.find(a => a.rel_dir === data.rel_dir);
     if (renamed) selectAsset(renamed);
     setStatus(`Renamed asset to '${data.name}'`);
+    showToast(`Renamed to '${data.name}'`, 'ok');
   } catch (err) {
     log('> [RENAME ERROR] ' + err.message);
     setStatus('Rename error: ' + err.message);
+    showToast(`Rename failed: ${err.message}`, 'err');
   }
 }
 
 async function deleteAsset() {
-  if (!state.selected) return;
+  if (!state.selected) {
+    showToast('Select an asset first', 'info');
+    return;
+  }
   const target = state.selected;
   if (!confirm(`Delete '${target.name}' (output/${target.rel_dir}) permanently?`)) return;
   try {
     const resp = await fetch(`/api/assets?rel_dir=${encodeURIComponent(target.rel_dir)}`, { method: 'DELETE' });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Delete failed');
     log(`> [DELETE] Removed output/${target.rel_dir}`);
-    state.selected = null;
-    state.sheetImg = null;
+    clearSelectedAsset();
     await loadAssets();
     if (state.assets.length > 0) {
       selectAsset(state.assets[0]);
     }
     setStatus(`Deleted '${target.name}'`);
+    showToast(`Deleted '${target.name}'`, 'ok');
   } catch (err) {
     log('> [DELETE ERROR] ' + err.message);
     setStatus('Delete error: ' + err.message);
+    showToast(`Delete failed: ${err.message}`, 'err');
   }
 }
 
@@ -2953,10 +3525,11 @@ async function saveFixedFrame() {
   fd.append('rel_dir', rel);
   fd.append('frame_index', String(frameIdx));
   fd.append('file', blob, `frame_${frameIdx}.png`);
+  setButtonBusy('btnSaveFrame', true, '⏳ SAVING...');
   setStatus(`Saving frame ${frameIdx}...`);
   try {
     const resp = await fetch('/api/assets/save-frame', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Save frame failed');
     log(`> [PIXEL FIX] Saved frame #${frameIdx} to output/${rel}`);
     const img = new Image();
@@ -2968,15 +3541,21 @@ async function saveFixedFrame() {
     };
     img.src = state.selected.sheet_url + '?t=' + Date.now();
     setStatus(`Saved frame #${frameIdx}`);
+    showToast(`Frame #${frameIdx} saved!`, 'ok');
   } catch (err) {
     log('> [PIXEL FIX ERROR] ' + err.message);
     setStatus('Save frame error: ' + err.message);
+    showToast(`Save frame failed: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy('btnSaveFrame', false);
   }
 }
 
 async function loadManifests() {
   try {
-    const res = await fetch('/api/manifests').then(r => r.json());
+    const resp = await fetch('/api/manifests');
+    const res = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(res.detail || `HTTP ${resp.status}`);
     state.manifests = res.manifests || [];
     const sel = document.getElementById('batchManifestSelect');
     if (!sel) return;
@@ -2984,11 +3563,13 @@ async function loadManifests() {
       sel.innerHTML = '<option value="">(No *.yaml found in project root)</option>';
       return;
     }
-    sel.innerHTML = state.manifests.map((m, i) => `<option value="${i}">${m.name}</option>`).join('');
+    sel.innerHTML = state.manifests.map((m, i) => `<option value="${i}">${escapeHtml(m.name)}</option>`).join('');
     if (!document.getElementById('batchYaml').value.trim()) {
       document.getElementById('batchYaml').value = state.manifests[0].content || '';
     }
-  } catch {}
+  } catch (err) {
+    log('> [MANIFESTS ERROR] ' + err.message);
+  }
 }
 
 function onBatchManifestSelect() {
@@ -3004,46 +3585,72 @@ async function startBatch() {
   const yamlContent = document.getElementById('batchYaml').value || '';
   if (!yamlContent.trim()) {
     setStatus('Batch YAML is empty');
+    showToast('Batch YAML cannot be empty', 'err');
     return;
   }
   const fd = new FormData();
   fd.append('yaml_content', yamlContent);
   fd.append('overwrite', document.getElementById('batchOverwrite').checked ? 'true' : 'false');
 
-  const btn = document.getElementById('btnRunBatch');
-  btn.disabled = true;
+  setButtonBusy('btnRunBatch', true, '⏳ WORKING...');
   document.getElementById('batchJobBadge').textContent = 'RUNNING';
+  startProgressBanner('batchProgressBanner', 'Batch Queue');
   setStatus('Running batch queue...');
   try {
     const resp = await fetch('/api/batch', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Batch request failed');
     state.batchJob = data.job_id;
-    pollBatchJob(data.job_id);
+    pollBatchJob(data.job_id, 0);
   } catch (err) {
     document.getElementById('batchLogBox').textContent += '\n> [ERROR] ' + err.message;
-    btn.disabled = false;
+    setButtonBusy('btnRunBatch', false);
     document.getElementById('batchJobBadge').textContent = 'ERROR';
+    finishProgressBanner('batchProgressBanner', false, err.message);
+    showToast(`Batch failed: ${err.message}`, 'err', 5000);
   }
 }
 
-async function pollBatchJob(jobId) {
-  const res = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
-  const box = document.getElementById('batchLogBox');
-  box.textContent = (res.logs || []).join('\n');
-  box.scrollTop = box.scrollHeight;
-  document.getElementById('batchJobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+async function pollBatchJob(jobId, errCount = 0) {
+  try {
+    const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    const res = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(res.detail || `Job poll HTTP ${resp.status}`);
 
-  if (res.status === 'running') {
-    setTimeout(() => pollBatchJob(jobId), 700);
-    return;
-  }
-  document.getElementById('btnRunBatch').disabled = false;
-  if (res.status === 'done') {
-    setStatus(`Batch complete in ${res.elapsed_sec}s`);
-    await loadAssets();
-  } else {
-    setStatus(`Batch error: ${res.error}`);
+    const box = document.getElementById('batchLogBox');
+    box.textContent = (res.logs || []).join('\n');
+    box.scrollTop = box.scrollHeight;
+    document.getElementById('batchJobBadge').textContent = `${res.status.toUpperCase()} (${res.elapsed_sec}s)`;
+
+    if (res.status === 'running') {
+      updateProgressBanner('batchProgressBanner', res.stage || 'Batch Queue', res.progress_pct, res.elapsed_sec);
+      setTimeout(() => pollBatchJob(jobId, 0), 700);
+      return;
+    }
+
+    setButtonBusy('btnRunBatch', false);
+    if (res.status === 'done') {
+      finishProgressBanner('batchProgressBanner', true, `DONE in ${res.elapsed_sec}s`, res.elapsed_sec);
+      setStatus(`Batch complete in ${res.elapsed_sec}s`);
+      showToast(`Batch complete in ${res.elapsed_sec}s`, 'ok');
+      await loadAssets();
+      refreshComfyHealth();
+    } else {
+      const errMsg = res.error || 'Batch error';
+      finishProgressBanner('batchProgressBanner', false, errMsg, res.elapsed_sec);
+      setStatus(`Batch error: ${errMsg}`);
+      showToast(`Batch error: ${errMsg}`, 'err', 6000);
+    }
+  } catch (err) {
+    if (errCount < 5) {
+      setTimeout(() => pollBatchJob(jobId, errCount + 1), 1000);
+      return;
+    }
+    document.getElementById('batchLogBox').textContent += '\n> [POLL ERROR] ' + err.message;
+    setButtonBusy('btnRunBatch', false);
+    document.getElementById('batchJobBadge').textContent = 'ERROR';
+    finishProgressBanner('batchProgressBanner', false, err.message);
+    showToast(`Batch poll error: ${err.message}`, 'err', 5000);
   }
 }
 
@@ -3333,7 +3940,7 @@ async function uploadCustomTheme(inputEl) {
   fd.append('file', file);
   try {
     const resp = await fetch('/api/themes', { method: 'POST', body: fd });
-    const data = await resp.json();
+    const data = await parseJsonSafe(resp);
     if (!resp.ok) throw new Error(data.detail || 'Theme upload failed');
     registerCustomTheme(data.theme);
     themePrefs.mode = data.theme.id;
@@ -3342,9 +3949,11 @@ async function uploadCustomTheme(inputEl) {
     applyTheme();
     log(`> [THEME] Loaded custom theme '${data.theme.name}' (${data.theme.id}.json)`);
     setStatus(`Theme loaded: ${data.theme.name}`);
+    showToast(`Theme loaded: ${data.theme.name}`, 'ok');
   } catch (err) {
     log('> [THEME ERROR] ' + err.message);
     setStatus('Theme error: ' + err.message);
+    showToast(`Theme error: ${err.message}`, 'err');
   }
   inputEl.value = '';
 }
@@ -3555,7 +4164,13 @@ function setLanguage(lang) {
   const dict = I18N[code];
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.getAttribute('data-i18n');
-    if (dict[key]) el.textContent = dict[key];
+    if (dict[key]) {
+      if (el.dataset.busy === '1') {
+        el.dataset.origLabel = dict[key];
+      } else {
+        el.textContent = dict[key];
+      }
+    }
   });
 }
 

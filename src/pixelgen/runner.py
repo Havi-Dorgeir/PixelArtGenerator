@@ -629,9 +629,10 @@ class PipelineRunner:
         dst_png = target_dir / f"{new_name}_sheet.png"
         recolored.save(dst_png, format="PNG")
 
-        cand_json = src_dir / f"{base_name}.json"
+        parent_dir = src_png.parent
+        cand_json = parent_dir / f"{base_name}.json"
         if not cand_json.is_file():
-            jsons = [p for p in sorted(src_dir.glob("*.json")) if p.name != "manifest.json" and not p.name.endswith("_sockets.json")]
+            jsons = [p for p in sorted(parent_dir.glob("*.json")) if p.name != "manifest.json" and not p.name.endswith("_sockets.json")]
             cand_json = jsons[0] if jsons else None
         dst_json = target_dir / f"{new_name}.json"
         if cand_json and cand_json.is_file():
@@ -742,8 +743,10 @@ class PipelineRunner:
         san_cfg: SanitizerConfig,
         target_dir: Path,
     ) -> ExportResult:
+        print("[STAGE:SANITIZE] Running PixelSanitizer (rembg + Oklab palette)...")
         base_frames, pal_hex = sanitize_frames([np.asarray(raw_img, dtype=np.uint8)], san_cfg)
         pal_rgb = _hex_to_rgb_array(pal_hex)
+        print(f"[STAGE:ANIMATE] Generating procedural animations ({', '.join(recipe.animations)})...")
         all_frames, tags = build_animation_suite(
             base_frames[0],
             animations=recipe.animations,
@@ -763,6 +766,7 @@ class PipelineRunner:
             animations=tags,
             sanitizer=san_cfg,
         )
+        print("[STAGE:EXPORT] Packing .aseprite + spritesheet + JSON atlas...")
         return export_to_aseprite(
             all_frames,
             pal_hex,
@@ -779,11 +783,14 @@ class PipelineRunner:
         san_cfg: SanitizerConfig,
         target_dir: Path,
     ) -> ExportResult:
+        print("[STAGE:SANITIZE] Running PixelSanitizer (rembg + Oklab palette)...")
         base_frames, pal_hex = sanitize_frames([np.asarray(raw_img, dtype=np.uint8)], san_cfg)
         pal_rgb = _hex_to_rgb_array(pal_hex)
+        anims = recipe.animations or list(SIDESCROLLER_ANIMS)
+        print(f"[STAGE:ANIMATE] Generating procedural animations ({', '.join(anims)})...")
         all_frames, tags = build_sidescroller_suite(
             base_frames[0],
-            animations=recipe.animations or list(SIDESCROLLER_ANIMS),
+            animations=anims,
             palette_rgb=pal_rgb,
             duration_ms=recipe.duration_ms,
         )
@@ -798,6 +805,7 @@ class PipelineRunner:
             animations=tags,
             sanitizer=san_cfg,
         )
+        print("[STAGE:EXPORT] Packing .aseprite + spritesheet + JSON atlas...")
         return export_to_aseprite(
             all_frames,
             pal_hex,
@@ -911,6 +919,7 @@ class PipelineRunner:
                 anim_recipe = recipe.model_copy(update={"animations": clean_anims})
                 return self._export_procedural_hero(raw_img, anim_recipe, san_cfg, target_dir)
 
+            print("[STAGE:SANITIZE] Running PixelSanitizer (rembg + Oklab palette)...")
             base_frames, pal_hex = sanitize_frames([np.asarray(raw_img, dtype=np.uint8)], san_cfg)
             spec = SpriteSpec(
                 name=recipe.name,
@@ -920,6 +929,7 @@ class PipelineRunner:
                 animations=[AnimationTag(name="idle", from_frame=0, to_frame=0, duration_ms=recipe.duration_ms)],
                 sanitizer=san_cfg,
             )
+            print("[STAGE:EXPORT] Packing .aseprite + spritesheet + JSON atlas...")
             return export_to_aseprite(base_frames, pal_hex, spec, self.config, out_dir=target_dir)
 
         if recipe.mode == RecipeMode.HERO_4DIR:
@@ -1223,6 +1233,7 @@ class PipelineRunner:
                 right_raw.save(views_dir / "right_raw.png", format="PNG")
 
             if recipe.num_dirs == 8 and down_right_raw is not None and up_right_raw is not None:
+                print("[STAGE:SANITIZE] Running PixelSanitizer (rembg + Oklab palette)...")
                 clean_views, pal_hex = sanitize_frames(
                     [
                         np.asarray(front_raw),
@@ -1234,6 +1245,7 @@ class PipelineRunner:
                     san_cfg,
                 )
                 pal_rgb = _hex_to_rgb_array(pal_hex)
+                print("[STAGE:ANIMATE] Generating procedural animations (8-dir walk)...")
                 all_frames, tags = animate_walk_8dir(
                     clean_views[0],
                     clean_views[1],
@@ -1246,10 +1258,12 @@ class PipelineRunner:
                 )
                 n_rows = 8
             else:
+                print("[STAGE:SANITIZE] Running PixelSanitizer (rembg + Oklab palette)...")
                 clean_views, pal_hex = sanitize_frames(
                     [np.asarray(front_raw), np.asarray(back_raw), np.asarray(right_raw)], san_cfg
                 )
                 pal_rgb = _hex_to_rgb_array(pal_hex)
+                print("[STAGE:ANIMATE] Generating procedural animations (4-dir walk)...")
                 all_frames, tags = animate_walk_4dir(
                     clean_views[0],
                     clean_views[1],
@@ -1268,6 +1282,7 @@ class PipelineRunner:
                 animations=tags,
                 sanitizer=san_cfg,
             )
+            print("[STAGE:EXPORT] Packing .aseprite + spritesheet + JSON atlas...")
             return export_to_aseprite(
                 all_frames,
                 pal_hex,
@@ -1321,5 +1336,7 @@ class PipelineRunner:
             ],
             sanitizer=san_cfg,
         )
+        print("[STAGE:SANITIZE] Running PixelSanitizer (rembg + Oklab palette)...")
         frames, pal_hex = sanitize_spritesheet(raw_sheet, spec)
+        print("[STAGE:EXPORT] Packing .aseprite + spritesheet + JSON atlas...")
         return export_to_aseprite(frames, pal_hex, spec, self.config, out_dir=target_dir)

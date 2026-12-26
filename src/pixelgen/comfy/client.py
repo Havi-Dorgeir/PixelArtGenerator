@@ -125,12 +125,28 @@ class ComfyClient:
 
         return self._with_retry(_do, op_name="queue_prompt")
 
+    def _queue_status_label(self, prompt_id: str) -> str:
+        """Best-effort check of ComfyUI /queue to distinguish waiting vs running."""
+        try:
+            resp = self._http.get("/queue", timeout=2.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                for item in data.get("queue_pending", []):
+                    if isinstance(item, list) and len(item) >= 2 and str(item[1]) == prompt_id:
+                        return "waiting in queue"
+        except Exception:
+            pass
+        return "running on GPU"
+
     def wait_for_images(
         self, prompt_id: str, poll_interval: float = 1.0, max_wait_sec: float = 300.0
     ) -> list[Image.Image]:
         """Poll /history/{prompt_id} until completed and download all output images."""
-        deadline = time.monotonic() + max_wait_sec
+        started = time.monotonic()
+        last_heartbeat = started
+        deadline = started + max_wait_sec
         poll_errors = 0
+        print(f"[STAGE:GPU] Queued ComfyUI workflow (prompt_id={prompt_id})")
         while time.monotonic() < deadline:
             try:
                 resp = self._http.get(f"/history/{prompt_id}")
@@ -152,9 +168,16 @@ class ComfyClient:
                     raise RuntimeError(f"ComfyUI execution error: {status}")
 
                 outputs = entry.get("outputs", {})
-                images: list[Image.Image] = []
-                for node_out in outputs.values():
-                    for img_meta in node_out.get("images", []):
+                img_metas = [
+                    img_meta
+                    for node_out in outputs.values()
+                    for img_meta in node_out.get("images", [])
+                ]
+                if img_metas:
+                    elapsed = time.monotonic() - started
+                    print(f"[STAGE:SANITIZE] ComfyUI finished in {elapsed:.1f}s — downloading & sanitizing...")
+                    images: list[Image.Image] = []
+                    for img_meta in img_metas:
                         img_resp = self._http.get(
                             "/view",
                             params={
@@ -165,8 +188,19 @@ class ComfyClient:
                         )
                         img_resp.raise_for_status()
                         images.append(Image.open(io.BytesIO(img_resp.content)).convert("RGBA"))
-                if images:
                     return images
+                if status.get("completed"):
+                    raise RuntimeError(f"ComfyUI prompt {prompt_id} completed with no output images")
+
+            now = time.monotonic()
+            if now - last_heartbeat >= 4.0:
+                elapsed = now - started
+                q_state = self._queue_status_label(prompt_id)
+                if q_state == "waiting in queue":
+                    print(f"[STAGE:GPU] Waiting in ComfyUI queue... (elapsed {elapsed:.0f}s)")
+                else:
+                    print(f"[STAGE:GPU] Generating on GPU... (elapsed {elapsed:.0f}s)")
+                last_heartbeat = now
             time.sleep(poll_interval)
 
         raise TimeoutError(f"ComfyUI prompt {prompt_id} did not finish within {max_wait_sec}s")
@@ -192,8 +226,11 @@ class ComfyClient:
         """Execute a workflow that outputs a binary file (e.g. SaveGLB 3D mesh) and download it."""
         def _do() -> Path:
             prompt_id = self.queue_prompt(workflow)
-            deadline = time.monotonic() + max_wait_sec
+            started = time.monotonic()
+            last_heartbeat = started
+            deadline = started + max_wait_sec
             poll_errors = 0
+            print(f"[STAGE:GPU] Queued ComfyUI workflow (prompt_id={prompt_id})")
             while time.monotonic() < deadline:
                 try:
                     resp = self._http.get(f"/history/{prompt_id}")
@@ -221,6 +258,10 @@ class ComfyClient:
                             if isinstance(items, list) and items:
                                 meta = items[0]
                                 if isinstance(meta, dict) and "filename" in meta:
+                                    elapsed = time.monotonic() - started
+                                    print(
+                                        f"[STAGE:SANITIZE] ComfyUI finished in {elapsed:.1f}s — downloading & sanitizing..."
+                                    )
                                     dl = self._http.get(
                                         "/view",
                                         params={
@@ -233,6 +274,20 @@ class ComfyClient:
                                     save_path.parent.mkdir(parents=True, exist_ok=True)
                                     save_path.write_bytes(dl.content)
                                     return save_path
+                    if status.get("completed"):
+                        raise RuntimeError(
+                            f"ComfyUI file prompt {prompt_id} completed with no downloadable output"
+                        )
+
+                now = time.monotonic()
+                if now - last_heartbeat >= 4.0:
+                    elapsed = now - started
+                    q_state = self._queue_status_label(prompt_id)
+                    if q_state == "waiting in queue":
+                        print(f"[STAGE:GPU] Waiting in ComfyUI queue... (elapsed {elapsed:.0f}s)")
+                    else:
+                        print(f"[STAGE:GPU] Generating on GPU... (elapsed {elapsed:.0f}s)")
+                    last_heartbeat = now
                 time.sleep(poll_interval)
             raise TimeoutError(f"ComfyUI file prompt {prompt_id} did not finish within {max_wait_sec}s")
 

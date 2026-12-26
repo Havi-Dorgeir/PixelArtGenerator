@@ -112,6 +112,70 @@ class _LineCapture(io.TextIOBase):
             self._buf = ""
 
 
+_BATCH_PROGRESS_RE = re.compile(r"\[(\d+)/(\d+)\]")
+
+
+def _compute_job_progress(st: _JobState, elapsed_sec: float) -> tuple[str, int]:
+    """Derive human-readable stage name and 0..100 progress percentage from job logs + elapsed time."""
+    if st.status == "done":
+        return "Completed", 100
+    if st.status == "error":
+        return "Error", 0
+
+    stage = "Batch Queue" if st.mode == "batch" else "Initializing"
+    pct = 10 if st.mode == "batch" else 5
+    seen_stage = False
+
+    for line in st.logs:
+        low = line.lower()
+        if st.mode == "batch":
+            m = _BATCH_PROGRESS_RE.search(line)
+            if m:
+                idx, total = int(m.group(1)), max(1, int(m.group(2)))
+                stage = f"Batch {idx}/{total}"
+                pct = max(pct, min(95, 10 + int(((idx - 1) / total) * 85)))
+                seen_stage = True
+
+        if "[stage:export]" in low or "exporting aseprite" in low or "export_to_aseprite" in low:
+            stage = "Exporting Aseprite"
+            pct = max(pct, 95)
+            seen_stage = True
+        elif "[stage:animate]" in low or "rigging platformer suite" in low or "rigging animation" in low:
+            stage = "Rigging Animations"
+            pct = max(pct, 90)
+            seen_stage = True
+        elif "[stage:sanitize]" in low or "sanitizing " in low or "pixelsanitizer" in low or "healing seamless" in low:
+            stage = "PixelSanitizer"
+            pct = max(pct, 80)
+            seen_stage = True
+        elif (
+            "[stage:gpu]" in low
+            or "comfyui ready" in low
+            or "building sdxl" in low
+            or "generating '" in low
+            or "running zero123" in low
+            or "building 3d mesh" in low
+        ):
+            if st.mode != "batch":
+                stage = "Generating on GPU"
+            pct = max(pct, min(72, 20 + int(elapsed_sec * 1.4)))
+            seen_stage = True
+        elif "auto-starting" in low or "starting comfyui" in low:
+            stage = "Starting ComfyUI"
+            pct = max(pct, min(18, 10 + int(elapsed_sec * 0.4)))
+            seen_stage = True
+
+    if not seen_stage and st.mode != "batch" and elapsed_sec >= 1.0:
+        if st.mode in ("local_rig", "equip"):
+            stage = "PixelSanitizer"
+            pct = min(85, 35 + int(elapsed_sec * 5))
+        else:
+            stage = "Generating on GPU"
+            pct = min(72, 20 + int(elapsed_sec * 1.4))
+
+    return stage, max(0, min(100, int(pct)))
+
+
 def _safe_under(root: Path, rel: str) -> Path:
     """Resolve `rel` strictly inside `root`, rejecting path traversal attempts."""
     root_res = root.resolve()
@@ -313,6 +377,16 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
     def index() -> HTMLResponse:
         html_path = STATIC_DIR / "index.html"
         return HTMLResponse(html_path.read_text(encoding="utf-8"))
+
+    @app.get("/api/health")
+    def api_health() -> dict[str, Any]:
+        comfy_online = False
+        try:
+            with ComfyClient(cfg.comfy_url, timeout=1.5, max_retries=0) as c:
+                comfy_online = c.health_check()
+        except Exception:
+            comfy_online = False
+        return {"ok": True, "comfy_online": comfy_online}
 
     @app.get("/api/meta")
     def api_meta() -> dict[str, Any]:
@@ -578,7 +652,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
                         transparent_ratio = float(np.mean(raw_arr[..., 3] < 128))
                         bg_mode = BgRemoveMode.NONE if transparent_ratio > 0.05 else BgRemoveMode.REMBG
                     else:
-                        print(f"Building SDXL side-view hero workflow (style={style}, seed={seed})...")
+                        print(f"[STAGE:GPU] Building SDXL side-view hero workflow (style={style}, seed={seed})...")
                         wf = build_sdxl_sideview_hero_workflow(
                             prompt=prompt.strip() or clean_name,
                             style_preset=style_preset,
@@ -593,7 +667,7 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
 
                     raw_img.save(target_dir / f"{clean_name}_raw.png", format="PNG")
 
-                    print(f"Sanitizing side-view hero to {clamped_size}x{clamped_size} (outline={outline_mode.value})...")
+                    print(f"[STAGE:SANITIZE] Sanitizing side-view hero to {clamped_size}x{clamped_size} (outline={outline_mode.value})...")
                     san_cfg = SanitizerConfig(
                         target_width=clamped_size,
                         target_height=clamped_size,
@@ -614,13 +688,14 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
                         else None
                     )
 
-                    print(f"Rigging platformer suite: {', '.join(anim_list)}...")
+                    print(f"[STAGE:ANIMATE] Rigging platformer suite: {', '.join(anim_list)}...")
                     suite_frames, tags = build_sidescroller_suite(
                         base_sprite,
                         animations=anim_list,
                         palette_rgb=pal_rgb,
                     )
 
+                    print(f"[STAGE:EXPORT] Exporting {len(suite_frames)} frames ({len(tags)} tags) to Aseprite...")
                     grid_cols = min(8, max(1, len(suite_frames)))
                     grid_rows = max(1, (len(suite_frames) + grid_cols - 1) // grid_cols)
                     spec = SpriteSpec(
@@ -663,15 +738,19 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             st = jobs.get(job_id)
             if st is None:
                 raise HTTPException(status_code=404, detail="Job not found")
+            elapsed_sec = round((st.finished_at or time.time()) - st.started_at, 1)
+            stage, progress_pct = _compute_job_progress(st, elapsed_sec)
             return {
                 "job_id": st.job_id,
                 "name": st.name,
                 "mode": st.mode,
                 "status": st.status,
+                "stage": stage,
+                "progress_pct": progress_pct,
                 "logs": list(st.logs),
                 "result_dir_rel": st.result_dir_rel,
                 "error": st.error,
-                "elapsed_sec": round((st.finished_at or time.time()) - st.started_at, 1),
+                "elapsed_sec": elapsed_sec,
             }
 
     @app.post("/api/rerig")

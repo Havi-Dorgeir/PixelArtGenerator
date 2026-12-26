@@ -26,6 +26,14 @@ def load_batch_manifest(path: Path) -> BatchManifest:
     return BatchManifest.model_validate(raw)
 
 
+def _recipe_needs_comfy(recipe: AssetRecipe) -> bool:
+    if recipe.mode in (RecipeMode.LOCAL_RIG, RecipeMode.EQUIP):
+        return False
+    if recipe.mode == RecipeMode.SIDESCROLLER and recipe.input_path is not None:
+        return False
+    return True
+
+
 def run_batch(
     manifest_path: Path,
     config: PipelineConfig | None = None,
@@ -41,13 +49,17 @@ def run_batch(
 
     runner = PipelineRunner(cfg)
     results: list[ExportResult] = []
-    needs_comfy = any(a.mode != RecipeMode.LOCAL_RIG for a in manifest.assets)
+    needs_comfy = any(_recipe_needs_comfy(a) for a in manifest.assets)
 
     def _run_items(client=None) -> None:
         for idx, item in enumerate(manifest.assets, start=1):
             asset_dir = base_out / item.name
-            expected_ase = asset_dir / f"{item.name}.aseprite"
-            if skip_existing and expected_ase.is_file():
+            expected_out = (
+                asset_dir / f"{item.name}_tileset.png"
+                if item.mode == RecipeMode.TILESET
+                else asset_dir / f"{item.name}.aseprite"
+            )
+            if skip_existing and expected_out.is_file():
                 print(f"[{idx}/{len(manifest.assets)}] SKIP existing: {item.name}")
                 continue
 
