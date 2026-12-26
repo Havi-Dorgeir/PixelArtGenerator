@@ -52,7 +52,15 @@ def ensure_comfy_running(
 
         print(f"ComfyUI not running — auto-starting from {config.comfy_dir} on {host}:{port}...")
         proc = subprocess.Popen(
-            [str(python_exe), str(main_py), "--listen", host, "--port", port],
+            [
+                str(python_exe),
+                str(main_py),
+                "--listen",
+                host,
+                "--port",
+                port,
+                "--disable-dynamic-vram",
+            ],
             cwd=str(config.comfy_dir),
             stdout=log_file,
             stderr=subprocess.STDOUT,

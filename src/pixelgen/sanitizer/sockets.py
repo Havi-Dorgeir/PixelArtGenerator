@@ -44,7 +44,11 @@ def _bbox(rgba: np.ndarray) -> tuple[int, int, int, int] | None:
 
 
 def _is_upside_down(rgba: np.ndarray) -> bool:
-    """Detect whether a vertical weapon is upside-down (heavy blade/axe/orb head at bottom, thin handle at top)."""
+    """Detect whether a vertical weapon is upside-down (heavy axe/hammer/orb head at bottom, thin handle at top).
+
+    Uses median row width and area in the top 30% vs bottom 30% so a narrow crossguard on an
+    upright sword (which sits around 65-75% height) NEVER triggers a false 180-degree flip.
+    """
     box = _bbox(rgba)
     if box is None:
         return False
@@ -53,14 +57,16 @@ def _is_upside_down(rgba: np.ndarray) -> bool:
     if wh < 8:
         return False
     mask = rgba[..., 3] >= 128
-    band_h = max(2, int(round(wh * 0.36)))
+    band_h = max(2, int(round(wh * 0.30)))
     top_band = mask[y0 : y0 + band_h, :]
     bot_band = mask[y1 - band_h + 1 : y1 + 1, :]
-    top_area = int(np.sum(top_band))
-    bot_area = int(np.sum(bot_band))
-    top_max_w = int(np.max(np.sum(top_band, axis=1))) if top_band.size else 0
-    bot_max_w = int(np.max(np.sum(bot_band, axis=1))) if bot_band.size else 0
-    return bot_area > top_area * 1.30 and bot_max_w > top_max_w * 1.15
+    top_widths = np.sum(top_band, axis=1)
+    bot_widths = np.sum(bot_band, axis=1)
+    top_area = int(np.sum(top_widths))
+    bot_area = int(np.sum(bot_widths))
+    top_med_w = float(np.median(top_widths[top_widths > 0])) if np.any(top_widths > 0) else 0.0
+    bot_med_w = float(np.median(bot_widths[bot_widths > 0])) if np.any(bot_widths > 0) else 0.0
+    return bot_area > top_area * 1.45 and bot_med_w > top_med_w * 1.45
 
 
 def straighten_weapon_raw(rgba: np.ndarray) -> np.ndarray:

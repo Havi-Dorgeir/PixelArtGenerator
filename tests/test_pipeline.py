@@ -1586,11 +1586,14 @@ def test_weapon_templates_straightening_grip_and_autoscale() -> None:
     assert top_px > bot_px, "Heavy axe head must be oriented at top, handle at bottom"
 
     # 4. Smart grip detection on T-shaped sword: lands on narrow handle neck (y=22..25), NOT crossguard (y=19..21)
+    #    AND normalize_weapon_orientation must NEVER falsely flip an upright sword with wide crossguard!
     sword = np.zeros((32, 32, 4), dtype=np.uint8)
     sword[2:19, 14:18] = (220, 225, 235, 255)    # 4px wide blade
     sword[19:22, 10:22] = (210, 175, 65, 255)    # 12px wide crossguard
     sword[22:27, 15:17] = (120, 70, 35, 255)     # 2px narrow grip neck
     sword[27:30, 13:19] = (210, 175, 65, 255)    # 6px wide pommel
+    sword_norm = normalize_weapon_orientation(sword)
+    assert np.array_equal(sword_norm, sword), "Upright sword with wide crossguard must NOT be flipped upside down!"
     gx, gy = detect_weapon_grip(sword)
     assert 22 <= gy <= 26, f"Grip gy={gy} missed narrow handle neck (22..26)"
     assert 15 <= gx <= 16, f"Grip gx={gx} missed handle center (15..16)"
