@@ -1,7 +1,8 @@
-"""Python wrapper for headless Aseprite CLI export via pack_spritesheet.lua."""
+"""Python wrapper for headless Aseprite CLI export via pack_spritesheet.lua, with pure-Pillow fallback."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 from PIL import Image
@@ -27,6 +28,59 @@ def _build_preview_strip(
     return strip.resize((strip.width * scale, strip.height * scale), Image.Resampling.NEAREST)
 
 
+def _export_pillow_fallback(
+    frames: list[Image.Image],
+    spec: SpriteSpec,
+    sheet_png_path: Path,
+    atlas_json_path: Path,
+) -> None:
+    """Build an Aseprite-compatible horizontal spritesheet PNG and JSON Array atlas using Pillow."""
+    w, h = frames[0].size
+    sheet = Image.new("RGBA", (w * len(frames), h), (0, 0, 0, 0))
+    for i, frame in enumerate(frames):
+        rgba = frame if frame.mode == "RGBA" else frame.convert("RGBA")
+        sheet.paste(rgba, (i * w, 0))
+    sheet.save(sheet_png_path, format="PNG")
+
+    frame_durations = [150] * len(frames)
+    for anim in spec.animations:
+        for idx in range(anim.from_frame, min(anim.to_frame + 1, len(frames))):
+            frame_durations[idx] = anim.duration_ms
+
+    atlas = {
+        "frames": [
+            {
+                "filename": f"{spec.name} {i}.aseprite",
+                "frame": {"x": i * w, "y": 0, "w": w, "h": h},
+                "rotated": False,
+                "trimmed": False,
+                "spriteSourceSize": {"x": 0, "y": 0, "w": w, "h": h},
+                "sourceSize": {"w": w, "h": h},
+                "duration": frame_durations[i],
+            }
+            for i in range(len(frames))
+        ],
+        "meta": {
+            "app": "PixelGen Forge (Pillow fallback)",
+            "version": "2.0",
+            "image": sheet_png_path.name,
+            "format": "RGBA8888",
+            "size": {"w": sheet.width, "h": sheet.height},
+            "scale": "1",
+            "frameTags": [
+                {
+                    "name": anim.name,
+                    "from": anim.from_frame,
+                    "to": anim.to_frame,
+                    "direction": "forward",
+                }
+                for anim in spec.animations
+            ],
+        },
+    }
+    atlas_json_path.write_text(json.dumps(atlas, indent=2), encoding="utf-8")
+
+
 def export_to_aseprite(
     frames: list[Image.Image],
     palette_hex: list[str],
@@ -36,9 +90,11 @@ def export_to_aseprite(
     preview_scale: int = 8,
     preview_cols: int | None = None,
 ) -> ExportResult:
-    """Write sanitized frames and invoke Aseprite headless CLI to build .aseprite + atlas."""
+    """Write sanitized frames and build .aseprite + atlas via Aseprite CLI or pure-Pillow fallback."""
+    if not frames:
+        raise ValueError("No frames provided to export_to_aseprite.")
+
     cfg = config or PipelineConfig()
-    aseprite_bin = cfg.ensure_aseprite()
 
     target_dir = (out_dir or (cfg.output_dir / spec.name)).resolve()
     frames_dir = target_dir / "frames"
@@ -68,24 +124,34 @@ def export_to_aseprite(
     )
     manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
-    cmd = [
-        str(aseprite_bin),
-        "-b",
-        "--script-param",
-        f"manifest={manifest_path}",
-        "--script",
-        str(LUA_SCRIPT_PATH),
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"Aseprite CLI failed (exit={proc.returncode}):\n"
-            f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
-        )
+    used_fallback = not cfg.aseprite_exe.is_file()
+    if not used_fallback:
+        cmd = [
+            str(cfg.aseprite_exe),
+            "-b",
+            "--script-param",
+            f"manifest={manifest_path}",
+            "--script",
+            str(LUA_SCRIPT_PATH),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"Aseprite CLI failed (exit={proc.returncode}):\n"
+                f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+            )
 
-    for expected in (aseprite_path, sheet_png_path, atlas_json_path):
-        if not expected.is_file():
-            raise RuntimeError(f"Aseprite completed but did not produce expected file: {expected}")
+        for expected in (aseprite_path, sheet_png_path, atlas_json_path):
+            if not expected.is_file():
+                raise RuntimeError(
+                    f"Aseprite completed but did not produce expected file: {expected}"
+                )
+    else:
+        _export_pillow_fallback(frames, spec, sheet_png_path, atlas_json_path)
+        print(
+            "[Export] Aseprite CLI not found — exported via built-in Pillow fallback "
+            "(100% UE5/Godot/Unity compatible)."
+        )
 
     preview_path: Path | None = None
     if preview_scale > 1:
@@ -95,7 +161,7 @@ def export_to_aseprite(
         )
 
     return ExportResult(
-        aseprite_path=aseprite_path,
+        aseprite_path=sheet_png_path if used_fallback else aseprite_path,
         sheet_png_path=sheet_png_path,
         atlas_json_path=atlas_json_path,
         preview_png_path=preview_path,

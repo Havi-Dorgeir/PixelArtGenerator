@@ -676,6 +676,65 @@
     gap: 6px;
     padding: 8px;
   }
+  .setup-win {
+    width: 560px;
+    max-width: 95vw;
+    max-height: 88vh;
+  }
+  .setup-checklist {
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .setup-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 7px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .setup-row:last-child {
+    border-bottom: none;
+  }
+  .setup-row-info {
+    min-width: 0;
+    flex: 1;
+  }
+  .setup-row-title {
+    font-family: var(--font-px);
+    font-size: 9px;
+    color: var(--text);
+  }
+  .setup-row-sub {
+    font-size: 10px;
+    color: var(--text-dim);
+    word-break: break-all;
+    margin-top: 2px;
+  }
+  .setup-badge {
+    font-family: var(--font-px);
+    font-size: 8px;
+    padding: 3px 6px;
+    border: 2px solid var(--panel-edge);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .setup-badge.ok {
+    background: #23452d;
+    color: #9df095;
+  }
+  .setup-badge.warn {
+    background: #4f3d16;
+    color: #ffe07d;
+  }
+  .setup-badge.err {
+    background: #541d24;
+    color: #ff9ca6;
+  }
 
   /* Palette Swatches */
   .swatch-grid {
@@ -992,6 +1051,7 @@
         <option value="ja">日本語</option>
       </select>
       <button class="px-btn sm" id="btnThemeSettings" onclick="openThemeModal()" title="Themes &amp; Holiday Settings">❄ Theme</button>
+      <button class="px-btn sm" id="btnSetupModal" data-i18n="btn_setup" onclick="openSetupModal()" title="Setup &amp; Paths Doctor">🩺 Setup</button>
       <span class="led" id="comfyLed"></span>
       <span id="comfyStatus">ComfyUI: checking...</span>
       <button class="px-btn sm" data-i18n="btn_free_vram" onclick="freeVram()" title="Flush CUDA VRAM cache">Free VRAM</button>
@@ -1680,6 +1740,50 @@
 
       <div style="display:flex; justify-content:flex-end; margin-top:4px;">
         <button class="px-btn teal" data-i18n="btn_done" onclick="closeThemeModal()">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SETUP & PATHS DOCTOR MODAL -->
+<div class="modal-backdrop hidden" id="setupModal" onclick="if(event.target===this) closeSetupModal()">
+  <div class="modal-win setup-win bevel-out">
+    <div class="pane-title">
+      <span>🩺 SETUP &amp; PATHS DOCTOR</span>
+      <button class="px-btn sm" onclick="closeSetupModal()">✕</button>
+    </div>
+    <div class="pane-body">
+      <div class="field">
+        <label for="setupComfyDir">ComfyUI Folder</label>
+        <input type="text" id="setupComfyDir" placeholder="E:\ComfyUI" />
+      </div>
+
+      <div class="field">
+        <label for="setupComfyUrl">ComfyUI URL</label>
+        <input type="text" id="setupComfyUrl" placeholder="http://127.0.0.1:8188" />
+      </div>
+
+      <div class="field">
+        <label for="setupAsepriteExe">Aseprite.exe Path (Optional — Pillow fallback active if empty)</label>
+        <input type="text" id="setupAsepriteExe" placeholder="(Optional) Leave empty for built-in Pillow export" />
+      </div>
+
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button class="px-btn amber" id="btnSaveSetup" onclick="saveSetupPaths()">💾 Save Paths</button>
+        <button class="px-btn sm" id="btnRecheckSetup" onclick="loadSetupStatus()">↻ Recheck</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="field">
+        <label>Environment &amp; Models Status</label>
+        <div class="setup-checklist bevel-in" id="setupChecklist">
+          <div style="padding:8px; color:var(--text-dim); font-size:11px;">Checking environment...</div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; margin-top:4px;">
+        <button class="px-btn teal" data-i18n="btn_done" onclick="closeSetupModal()">Done</button>
       </div>
     </div>
   </div>
@@ -3814,6 +3918,138 @@ function closeThemeModal() {
   document.getElementById('themeModal').classList.add('hidden');
 }
 
+/* ---------- SETUP & PATHS DOCTOR MODAL ---------- */
+function openSetupModal() {
+  document.getElementById('setupModal').classList.remove('hidden');
+  loadSetupStatus();
+}
+
+function closeSetupModal() {
+  document.getElementById('setupModal').classList.add('hidden');
+}
+
+function _setupRowHtml(title, subtitle, statusKind, badgeText) {
+  const cls = statusKind === 'ok' ? 'ok' : (statusKind === 'warn' ? 'warn' : 'err');
+  return `
+    <div class="setup-row">
+      <div class="setup-row-info">
+        <div class="setup-row-title">${escapeHtml(title)}</div>
+        ${subtitle ? `<div class="setup-row-sub">${escapeHtml(subtitle)}</div>` : ''}
+      </div>
+      <span class="setup-badge ${cls}">${escapeHtml(badgeText)}</span>
+    </div>`;
+}
+
+function renderSetupStatus(env) {
+  if (!env) return;
+  const comfyDir = env.comfy_dir || '';
+  const comfyUrl = env.comfy_url || 'http://127.0.0.1:8188';
+  const rawAse = env.aseprite_exe ?? env.aseprite_bin ?? '';
+  const asePath = rawAse === '.' ? '' : String(rawAse);
+
+  document.getElementById('setupComfyDir').value = comfyDir;
+  document.getElementById('setupComfyUrl').value = comfyUrl;
+  document.getElementById('setupAsepriteExe').value = asePath;
+
+  const comfyOnline = Boolean(env.comfy_online);
+  const led = document.getElementById('comfyLed');
+  const stEl = document.getElementById('comfyStatus');
+  if (led) led.classList.toggle('on', comfyOnline);
+  if (stEl) stEl.textContent = comfyOnline ? 'ComfyUI: online' : 'ComfyUI: offline';
+
+  const rows = [];
+  const comfyDirOk = Boolean(env.comfy_dir_ok ?? env.comfy_dir_exists ?? env.comfy_exists);
+  rows.push(_setupRowHtml(
+    'ComfyUI Folder',
+    comfyDir || '(not configured)',
+    comfyDirOk ? 'ok' : 'err',
+    comfyDirOk ? '✓ OK' : '✗ Missing'
+  ));
+
+  rows.push(_setupRowHtml(
+    'ComfyUI Server',
+    comfyOnline ? comfyUrl : `${comfyUrl} (not reachable)`,
+    comfyOnline ? 'ok' : 'err',
+    comfyOnline ? '✓ OK' : '✗ Missing'
+  ));
+
+  const aseOk = Boolean(env.aseprite_installed ?? env.aseprite_ok ?? env.aseprite_exists ?? env.aseprite_found);
+  rows.push(_setupRowHtml(
+    'Aseprite CLI',
+    aseOk ? asePath : 'Pillow Fallback Active (No Aseprite needed)',
+    aseOk ? 'ok' : 'warn',
+    aseOk ? '✓ OK' : '○ Optional / Fallback'
+  ));
+
+  const rawModels = env.models;
+  const modelList = Array.isArray(rawModels)
+    ? rawModels
+    : (rawModels && typeof rawModels === 'object'
+        ? Object.entries(rawModels).map(([k, v]) => (typeof v === 'object' && v !== null ? { name: k, ...v } : { name: k, exists: Boolean(v) }))
+        : []);
+
+  for (const m of modelList) {
+    const label = m.category || m.label || m.name || m.id || 'Model';
+    const sub = m.category ? (m.name || m.path || '') : (m.path || m.rel_path || m.file || m.hint || '');
+    const ok = Boolean(m.found ?? m.exists ?? m.ok);
+    const isOpt = m.optional === true || m.required === false;
+    rows.push(_setupRowHtml(
+      label,
+      sub,
+      ok ? 'ok' : (isOpt ? 'warn' : 'err'),
+      ok ? '✓ OK' : (isOpt ? '○ Optional / Fallback' : '✗ Missing')
+    ));
+  }
+
+  document.getElementById('setupChecklist').innerHTML = rows.join('');
+}
+
+async function loadSetupStatus() {
+  const listEl = document.getElementById('setupChecklist');
+  const btn = document.getElementById('btnRecheckSetup');
+  setButtonBusy(btn, true, '⏳ ...');
+  if (listEl) {
+    listEl.innerHTML = '<div style="padding:8px; color:var(--text-dim); font-size:11px;">Checking environment...</div>';
+  }
+  try {
+    const resp = await fetch('/api/setup');
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || 'Setup check failed');
+    renderSetupStatus(data);
+  } catch (err) {
+    if (listEl) {
+      listEl.innerHTML = `<div style="padding:8px; color:#ff9ca6; font-size:11px;">Error: ${escapeHtml(err.message)}</div>`;
+    }
+    showToast(`Setup check error: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy(btn, false);
+  }
+}
+
+async function saveSetupPaths() {
+  const btn = document.getElementById('btnSaveSetup');
+  setButtonBusy(btn, true, '⏳ SAVING...');
+  try {
+    const fd = new FormData();
+    fd.append('comfy_dir', document.getElementById('setupComfyDir').value.trim());
+    fd.append('comfy_url', document.getElementById('setupComfyUrl').value.trim());
+    fd.append('aseprite_exe', document.getElementById('setupAsepriteExe').value.trim());
+    const resp = await fetch('/api/setup', { method: 'POST', body: fd });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || 'Save failed');
+    renderSetupStatus(data.env || data);
+    log('> [SETUP] Saved local paths & rechecked environment.');
+    setStatus('Setup paths saved');
+    showToast('Setup paths saved', 'ok');
+  } catch (err) {
+    log('> [SETUP ERROR] ' + err.message);
+    setStatus('Setup save error: ' + err.message);
+    showToast(`Setup save error: ${err.message}`, 'err');
+  } finally {
+    setButtonBusy(btn, false);
+  }
+}
+
 function onThemeSettingChange() {
   themePrefs.mode = document.getElementById('themeModeSelect').value;
   themePrefs.fallback = document.getElementById('fallbackThemeSelect').value;
@@ -3991,7 +4227,7 @@ const I18N = {
     tab_forge: 'Forge', tab_side: 'Side-View 2D', tab_gallery: 'Gallery', tab_vfx: 'VFX & BG', tab_batch: 'Batch', tab_sandbox: 'Sandbox',
     pane_side_studio: '2D SIDE-VIEW / PLATFORMER STUDIO', pane_side_arena: '2D PLATFORMER PHYSICS ARENA',
     btn_forge_side: '⚡ FORGE 2D SIDE-VIEW', btn_launch_platformer: '▶ LAUNCH PLATFORMER',
-    btn_free_vram: 'Free VRAM', pane_inspector: 'RECIPE INSPECTOR', lbl_mode: 'Generation Mode',
+    btn_free_vram: 'Free VRAM', btn_setup: '🩺 Setup', pane_inspector: 'RECIPE INSPECTOR', lbl_mode: 'Generation Mode',
     btn_forge: '⚡ FORGE ASSET', pane_gallery: 'OUTPUT LIBRARY', btn_refresh: 'Refresh',
     flt_all: 'All', flt_chars: 'Chars', flt_props: 'Props', flt_tilesets: 'Tilesets',
     pane_arena: 'ARENA SETUP', lbl_sb_char: 'Playable Character', lbl_sb_tileset: 'Floor Tileset (Optional)',
@@ -4011,7 +4247,7 @@ const I18N = {
     tab_forge: 'Кузня', tab_side: '2D Платформер', tab_gallery: 'Галерея', tab_vfx: 'VFX і Фон', tab_batch: 'Черга', tab_sandbox: 'Арена',
     pane_side_studio: '2D СТУДІЯ ПЛАТФОРМЕРА', pane_side_arena: '2D АРЕНА ФІЗИКИ ПЛАТФОРМЕРА',
     btn_forge_side: '⚡ ЗГЕНЕРУВАТИ 2D СПРАЙТ', btn_launch_platformer: '▶ ЗАПУСТИТИ ПЛАТФОРМЕР',
-    btn_free_vram: 'Очистити VRAM', pane_inspector: 'ІНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерації',
+    btn_free_vram: 'Очистити VRAM', btn_setup: '🩺 Налашт.', pane_inspector: 'ІНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерації',
     btn_forge: '⚡ ЗГЕНЕРУВАТИ', pane_gallery: 'БІБЛІОТЕКА АСЕТІВ', btn_refresh: 'Оновити',
     flt_all: 'Усі', flt_chars: 'Персонажі', flt_props: 'Пропси', flt_tilesets: 'Тайлсети',
     pane_arena: 'НАЛАШТУВАННЯ АРЕНИ', lbl_sb_char: 'Ігровий персонаж', lbl_sb_tileset: 'Тайлсет підлоги',
@@ -4031,7 +4267,7 @@ const I18N = {
     tab_forge: 'Кузница', tab_side: '2D Платформер', tab_gallery: 'Галерея', tab_vfx: 'VFX и Фон', tab_batch: 'Пакет', tab_sandbox: 'Песочница',
     pane_side_studio: '2D СТУДИЯ ПЛАТФОРМЕРА', pane_side_arena: '2D АРЕНА ФИЗИКИ ПЛАТФОРМЕРА',
     btn_forge_side: '⚡ СОЗДАТЬ 2D СПРАЙТ', btn_launch_platformer: '▶ ЗАПУСТИТЬ ПЛАТФОРМЕР',
-    btn_free_vram: 'Сброс VRAM', pane_inspector: 'ИНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерации',
+    btn_free_vram: 'Сброс VRAM', btn_setup: '🩺 Настр.', pane_inspector: 'ИНСПЕКТОР РЕЦЕПТА', lbl_mode: 'Режим генерации',
     btn_forge: '⚡ СГЕНЕРИРОВАТЬ', pane_gallery: 'БИБЛИОТЕКА АССЕТОВ', btn_refresh: 'Обновить',
     flt_all: 'Все', flt_chars: 'Персонажи', flt_props: 'Пропсы', flt_tilesets: 'Тайлсеты',
     pane_arena: 'НАСТРОЙКА АРЕНЫ', lbl_sb_char: 'Игровой персонаж', lbl_sb_tileset: 'Тайлсет пола',
@@ -4051,7 +4287,7 @@ const I18N = {
     tab_forge: 'Forja', tab_side: 'Vista 2D', tab_gallery: 'Galería', tab_vfx: 'VFX y Fondo', tab_batch: 'Lote', tab_sandbox: 'Arena',
     pane_side_studio: 'ESTUDIO 2D PLATAFORMAS', pane_side_arena: 'ARENA FÍSICA 2D PLATAFORMAS',
     btn_forge_side: '⚡ FORJAR 2D LATERAL', btn_launch_platformer: '▶ INICIAR PLATAFORMAS',
-    btn_free_vram: 'Liberar VRAM', pane_inspector: 'INSPECTOR DE RECETA', lbl_mode: 'Modo de generación',
+    btn_free_vram: 'Liberar VRAM', btn_setup: '🩺 Config', pane_inspector: 'INSPECTOR DE RECETA', lbl_mode: 'Modo de generación',
     btn_forge: '⚡ FORJAR ASSET', pane_gallery: 'BIBLIOTECA', btn_refresh: 'Actualizar',
     flt_all: 'Todos', flt_chars: 'Personajes', flt_props: 'Objetos', flt_tilesets: 'Tilesets',
     pane_arena: 'CONFIGURAR ARENA', lbl_sb_char: 'Personaje jugable', lbl_sb_tileset: 'Tileset de suelo',
@@ -4071,7 +4307,7 @@ const I18N = {
     tab_forge: 'Schmiede', tab_side: '2D Seitenansicht', tab_gallery: 'Galerie', tab_vfx: 'VFX & BG', tab_batch: 'Stapel', tab_sandbox: 'Sandbox',
     pane_side_studio: '2D SEITENANSICHT / PLATTFORMER', pane_side_arena: '2D PLATTFORMER PHYSIK-ARENA',
     btn_forge_side: '⚡ 2D SEITENANSICHT', btn_launch_platformer: '▶ PLATTFORMER STARTEN',
-    btn_free_vram: 'VRAM leeren', pane_inspector: 'REZEPT-INSPEKTOR', lbl_mode: 'Generierungsmodus',
+    btn_free_vram: 'VRAM leeren', btn_setup: '🩺 Setup', pane_inspector: 'REZEPT-INSPEKTOR', lbl_mode: 'Generierungsmodus',
     btn_forge: '⚡ ASSET ERZEUGEN', pane_gallery: 'BIBLIOTHEK', btn_refresh: 'Aktualisieren',
     flt_all: 'Alle', flt_chars: 'Charaktere', flt_props: 'Props', flt_tilesets: 'Tilesets',
     pane_arena: 'ARENA-SETUP', lbl_sb_char: 'Spielfigur', lbl_sb_tileset: 'Boden-Tileset',
@@ -4091,7 +4327,7 @@ const I18N = {
     tab_forge: 'Forge', tab_side: 'Vue 2D', tab_gallery: 'Galerie', tab_vfx: 'VFX & Fond', tab_batch: 'Lot', tab_sandbox: 'Arène',
     pane_side_studio: 'STUDIO 2D PLATEFORME', pane_side_arena: 'ARÈNE PHYSIQUE 2D PLATEFORME',
     btn_forge_side: '⚡ FORGER 2D PROFIL', btn_launch_platformer: '▶ LANCER PLATEFORME',
-    btn_free_vram: 'Vider VRAM', pane_inspector: 'INSPECTEUR', lbl_mode: 'Mode de génération',
+    btn_free_vram: 'Vider VRAM', btn_setup: '🩺 Config', pane_inspector: 'INSPECTEUR', lbl_mode: 'Mode de génération',
     btn_forge: '⚡ FORGER ASSET', pane_gallery: 'BIBLIOTHÈQUE', btn_refresh: 'Actualiser',
     flt_all: 'Tous', flt_chars: 'Persos', flt_props: 'Objets', flt_tilesets: 'Tilesets',
     pane_arena: 'CONFIG ARÈNE', lbl_sb_char: 'Personnage jouable', lbl_sb_tileset: 'Tileset de sol',
@@ -4111,7 +4347,7 @@ const I18N = {
     tab_forge: '锻造', tab_side: '横版 2D', tab_gallery: '图库', tab_vfx: '特效与背景', tab_batch: '批量', tab_sandbox: '沙盒',
     pane_side_studio: '2D 横版平台工作室', pane_side_arena: '2D 平台物理沙盒',
     btn_forge_side: '⚡ 生成 2D 横版角色', btn_launch_platformer: '▶ 启动横版沙盒',
-    btn_free_vram: '释放显存', pane_inspector: '生成配置', lbl_mode: '生成模式',
+    btn_free_vram: '释放显存', btn_setup: '🩺 设置', pane_inspector: '生成配置', lbl_mode: '生成模式',
     btn_forge: '⚡ 开始生成', pane_gallery: '资源库', btn_refresh: '刷新',
     flt_all: '全部', flt_chars: '角色', flt_props: '道具', flt_tilesets: '瓦片集',
     pane_arena: '沙盒设置', lbl_sb_char: '可控角色', lbl_sb_tileset: '地面瓦片集',
@@ -4131,7 +4367,7 @@ const I18N = {
     tab_forge: '生成', tab_side: '横スクロール2D', tab_gallery: 'ギャラリー', tab_vfx: 'VFX & 背景', tab_batch: '一括', tab_sandbox: 'サンドボックス',
     pane_side_studio: '2D 横スクロールスタジオ', pane_side_arena: '2D プラットフォーマー物理アリーナ',
     btn_forge_side: '⚡ 2D 横視点生成', btn_launch_platformer: '▶ プラットフォーマー起動',
-    btn_free_vram: 'VRAM解放', pane_inspector: 'レシピ設定', lbl_mode: '生成モード',
+    btn_free_vram: 'VRAM解放', btn_setup: '🩺 設定', pane_inspector: 'レシピ設定', lbl_mode: '生成モード',
     btn_forge: '⚡ アセット生成', pane_gallery: 'アセット一覧', btn_refresh: '更新',
     flt_all: 'すべて', flt_chars: 'キャラ', flt_props: '小物', flt_tilesets: 'タイル',
     pane_arena: 'アリーナ設定', lbl_sb_char: '操作キャラ', lbl_sb_tileset: '床タイルセット',

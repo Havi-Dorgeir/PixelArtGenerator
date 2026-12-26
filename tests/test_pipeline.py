@@ -1471,3 +1471,36 @@ def test_web_ui_sidescroller_and_platformer_sandbox_endpoints(tmp_path: Path) ->
 
     r_sb = client.get("/api/platformer-sandbox", params={"character": "side_test"})
     assert r_sb.status_code == 200 and "data:image/png;base64," in r_sb.text
+
+
+def test_aseprite_free_pillow_fallback_and_setup_doctor_api(tmp_path: Path) -> None:
+    import json
+    from fastapi.testclient import TestClient
+    from pixelgen.aseprite import export_to_aseprite
+    from pixelgen.config import PipelineConfig
+    from pixelgen.web import create_app
+
+    # 1. Pure-Pillow fallback must export valid sheet + Aseprite-format JSON + preview without Aseprite.exe
+    frames = [Image.new("RGBA", (16, 16), (40 + i * 20, 90, 180, 255)) for i in range(4)]
+    spec = SpriteSpec(
+        name="no_aseprite_hero",
+        frame_count=4,
+        grid_cols=4,
+        grid_rows=1,
+        animations=[AnimationTag(name="walk", from_frame=0, to_frame=3, duration_ms=130)],
+        sanitizer=SanitizerConfig(target_width=16, target_height=16),
+    )
+    cfg = PipelineConfig(aseprite_exe=tmp_path / "missing_aseprite.exe", output_dir=tmp_path / "out")
+    res = export_to_aseprite(frames, ["#285ab4"], spec, cfg)
+    assert res.sheet_png_path.is_file() and res.atlas_json_path.is_file()
+    assert res.preview_png_path is not None and res.preview_png_path.is_file()
+    atlas = json.loads(res.atlas_json_path.read_text(encoding="utf-8"))
+    assert len(atlas["frames"]) == 4 and atlas["meta"]["frameTags"][0]["name"] == "walk"
+
+    # 2. Setup Doctor GET /api/setup returns environment + models diagnostics
+    client = TestClient(create_app(cfg))
+    r_setup = client.get("/api/setup")
+    assert r_setup.status_code == 200
+    data = r_setup.json()
+    assert data["aseprite_installed"] is False
+    assert isinstance(data["models"], list) and len(data["models"]) >= 4

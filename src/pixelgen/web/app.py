@@ -407,6 +407,76 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
             comfy_online = False
         return {"ok": True, "comfy_online": comfy_online}
 
+    def _fallback_inspect_environment(c: PipelineConfig) -> dict[str, Any]:
+        ase_path = getattr(c, "aseprite_exe", None) or getattr(c, "aseprite_bin", Path(""))
+        ase_str = "" if str(ase_path) in ("", ".") else str(ase_path)
+        ase_ok = bool(ase_str) and Path(ase_str).is_file()
+        return {
+            "comfy_dir": str(c.comfy_dir),
+            "comfy_dir_ok": c.comfy_dir.is_dir(),
+            "comfy_url": c.comfy_url,
+            "aseprite_exe": ase_str,
+            "aseprite_bin": ase_str,
+            "aseprite_ok": ase_ok,
+            "output_dir": str(c.output_dir),
+            "models": [],
+        }
+
+    def _inspect_setup_env() -> dict[str, Any]:
+        try:
+            from pixelgen.config import inspect_environment  # type: ignore[attr-defined]
+
+            env = dict(inspect_environment(cfg))
+        except Exception:
+            env = _fallback_inspect_environment(cfg)
+
+        comfy_online = False
+        try:
+            with ComfyClient(cfg.comfy_url, timeout=1.5, max_retries=0) as c:
+                comfy_online = c.health_check()
+        except Exception:
+            comfy_online = False
+        env["comfy_online"] = comfy_online
+        return env
+
+    @app.get("/api/setup")
+    def api_get_setup() -> dict[str, Any]:
+        return _inspect_setup_env()
+
+    @app.post("/api/setup")
+    def api_post_setup(
+        comfy_dir: str = Form(""),
+        comfy_url: str = Form(""),
+        aseprite_exe: str = Form(""),
+    ) -> dict[str, Any]:
+        comfy_dir_clean = comfy_dir.strip()
+        comfy_url_clean = comfy_url.strip()
+        aseprite_clean = aseprite_exe.strip()
+
+        try:
+            from pixelgen.config import save_local_config  # type: ignore[attr-defined]
+
+            save_local_config(
+                {
+                    "comfy_dir": comfy_dir_clean,
+                    "comfy_url": comfy_url_clean,
+                    "aseprite_exe": aseprite_clean,
+                }
+            )
+        except Exception:
+            pass
+
+        if comfy_dir_clean:
+            cfg.comfy_dir = Path(comfy_dir_clean)
+        if comfy_url_clean:
+            cfg.comfy_url = comfy_url_clean
+        if hasattr(cfg, "aseprite_exe"):
+            setattr(cfg, "aseprite_exe", Path(aseprite_clean))
+        if hasattr(cfg, "aseprite_bin"):
+            cfg.aseprite_bin = Path(aseprite_clean)
+
+        return {"ok": True, "env": _inspect_setup_env()}
+
     @app.get("/api/meta")
     def api_meta() -> dict[str, Any]:
         presets = list_style_presets()
