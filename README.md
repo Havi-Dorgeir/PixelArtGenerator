@@ -1,4 +1,8 @@
-# PixelArtGenerator (`pixelgen`)
+<p align="center">
+  <img src="assets/icon/pixelgen_forge.png" alt="PixelGen Forge Icon" width="112" />
+</p>
+
+# PixelArtGenerator (`pixelgen` / PixelGen Forge)
 
 An autonomous, data-driven pipeline for generating **true game-ready pixel art** — not downscaled blurry AI images.
 
@@ -93,6 +97,13 @@ Configure paths in [`src/pixelgen/config.py`](src/pixelgen/config.py) if your Co
 
 ## Quickstart
 
+### 1-Click Launch on Windows (No Programming Required!)
+1. Download or clone this repository.
+2. Double-click **`Start_PixelGen_Forge.bat`** — on first run it automatically installs `uv` + Python dependencies, starts the local studio server, and opens **PixelGen Forge** as a clean standalone desktop app window!
+3. Prefer a regular browser tab? Double-click **`Start_PixelGen_Forge_Browser.bat`**.
+4. Want a Desktop shortcut with the pixel-art anvil icon? Double-click **`Create_Desktop_Shortcut.bat`**.
+
+### Developer CLI Quickstart
 ```bash
 # Install dependencies
 uv sync

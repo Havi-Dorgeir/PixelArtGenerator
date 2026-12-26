@@ -378,6 +378,25 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
         html_path = STATIC_DIR / "index.html"
         return HTMLResponse(html_path.read_text(encoding="utf-8"))
 
+    @app.get("/favicon.png")
+    def favicon_png() -> FileResponse:
+        fav = STATIC_DIR / "favicon.png"
+        if not fav.is_file():
+            raise HTTPException(status_code=404, detail="Favicon not found")
+        return FileResponse(fav, media_type="image/png")
+
+    @app.get("/favicon.ico")
+    def favicon_ico() -> FileResponse:
+        from pixelgen.config import ASSETS_DIR
+
+        ico = ASSETS_DIR / "icon" / "pixelgen_forge.ico"
+        if ico.is_file():
+            return FileResponse(ico, media_type="image/x-icon")
+        fav = STATIC_DIR / "favicon.png"
+        if fav.is_file():
+            return FileResponse(fav, media_type="image/png")
+        raise HTTPException(status_code=404, detail="Favicon not found")
+
     @app.get("/api/health")
     def api_health() -> dict[str, Any]:
         comfy_online = False
