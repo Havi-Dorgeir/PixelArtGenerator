@@ -4,6 +4,8 @@
 
 # PixelArtGenerator (`pixelgen` / PixelGen Forge)
 
+[![Support on Ko-fi](https://img.shields.io/badge/Support_on-Ko--fi-ff5e5b?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/havidorgeir)
+
 An autonomous, data-driven pipeline for generating **true game-ready pixel art** — not downscaled blurry AI images.
 
 `pixelgen` combines local diffusion (**ComfyUI** + SDXL + `pixel-art-xl`), deterministic pixel-grid reconstruction (**`PixelSanitizer`**), zero-morphing procedural kinematics, and **headless Aseprite CLI** export to produce clean, indexed `.aseprite` files, horizontal spritesheets, and JSON game atlases straight from a prompt or a YAML manifest.
