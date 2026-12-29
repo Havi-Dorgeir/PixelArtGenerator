@@ -9,6 +9,15 @@
 
 An autonomous, data-driven pipeline for generating **true game-ready pixel art** — not downscaled blurry AI images.
 
+### Quick Start for Non-Programmers (Windows — No Terminal Required)
+
+1. Click **`Code` → `Download ZIP`** on GitHub and extract anywhere (e.g. `C:\PixelArtGenerator`).
+2. Double-click **`Start_PixelGen_Forge.bat`** (auto-installs dependencies on first launch and opens the desktop studio; use **`Start_PixelGen_Forge_Browser.bat`** to open in your browser).
+3. **Already works 100% locally with 0 GPU and NO Aseprite:** VFX Forge, 4-Layer Parallax, Oklab Palette Swap, 2D Normal Maps, Level Painter (Tiled `.tmj`), Local Rig, Side-View 2D from your own PNG, and direct exports to **Unreal Engine 5 Paper2D, Godot 4, and Unity**.
+4. **Want AI Sprite Generation too? (Optional, NVIDIA 8GB+ GPU):**
+   - Download official **[ComfyUI Windows Portable](https://github.com/comfyanonymous/ComfyUI/releases/latest)** and extract it.
+   - Click **`🩺 Setup`** in the top bar of PixelGen Forge → click **`🔍 Auto-Detect`** (or paste your ComfyUI folder) → click **`⬇ Download Required Models`** to automatically fetch and place the models into the right folders.
+
 `pixelgen` combines local diffusion (**ComfyUI** + SDXL + `pixel-art-xl`), deterministic pixel-grid reconstruction (**`PixelSanitizer`**), zero-morphing procedural kinematics, and **headless Aseprite CLI** export to produce clean, indexed `.aseprite` files, horizontal spritesheets, and JSON game atlases straight from a prompt or a YAML manifest.
 
 ---

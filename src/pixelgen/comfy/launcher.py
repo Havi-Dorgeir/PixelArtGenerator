@@ -9,7 +9,7 @@ from typing import Iterator
 from urllib.parse import urlparse
 
 from pixelgen.comfy.client import ComfyClient
-from pixelgen.config import PipelineConfig
+from pixelgen.config import PipelineConfig, resolve_comfy_paths
 
 
 @contextmanager
@@ -33,12 +33,12 @@ def ensure_comfy_running(
                 f"ComfyUI is not reachable at {config.comfy_url} and auto_start is disabled."
             )
 
-        python_exe = config.comfy_dir / ".venv" / "Scripts" / "python.exe"
-        main_py = config.comfy_dir / "main.py"
-        if not python_exe.is_file() or not main_py.is_file():
+        python_exe, main_py, effective_dir = resolve_comfy_paths(config.comfy_dir)
+        if python_exe is None or main_py is None:
             raise FileNotFoundError(
-                f"Cannot auto-start ComfyUI: expected {python_exe} and {main_py}. "
-                "Set PIXELGEN_COMFY_DIR to your ComfyUI installation folder."
+                f"Cannot auto-start ComfyUI from {config.comfy_dir}: could not locate main.py and Python "
+                "(.venv/Scripts/python.exe or python_embeded/python.exe). "
+                "Open 'Setup' in PixelGen Forge or set PIXELGEN_COMFY_DIR to your ComfyUI folder."
             )
 
         parsed = urlparse(config.comfy_url)
@@ -50,7 +50,7 @@ def ensure_comfy_running(
         if log_file is None:
             log_file = log_path.open("a", encoding="utf-8")
 
-        print(f"ComfyUI not running — auto-starting from {config.comfy_dir} on {host}:{port}...")
+        print(f"ComfyUI not running — auto-starting from {effective_dir} on {host}:{port}...")
         proc = subprocess.Popen(
             [
                 str(python_exe),
@@ -61,7 +61,7 @@ def ensure_comfy_running(
                 port,
                 "--disable-dynamic-vram",
             ],
-            cwd=str(config.comfy_dir),
+            cwd=str(effective_dir),
             stdout=log_file,
             stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

@@ -477,6 +477,156 @@ def create_app(config: PipelineConfig | None = None) -> FastAPI:
 
         return {"ok": True, "env": _inspect_setup_env()}
 
+    dl_lock = threading.Lock()
+    dl_state: dict[str, Any] = {
+        "status": "idle",  # idle | running | done | error | cancelled
+        "current_model": "",
+        "done_count": 0,
+        "total_count": 0,
+        "bytes_done": 0,
+        "bytes_total": 0,
+        "percent": 0.0,
+        "speed_mb_s": 0.0,
+        "error": "",
+        "cancelled": False,
+    }
+
+    @app.post("/api/setup/autodetect")
+    def api_setup_autodetect() -> dict[str, Any]:
+        from pixelgen.config import auto_detect_comfy_dir, save_local_config
+
+        detected = auto_detect_comfy_dir()
+        if detected is not None:
+            cfg.comfy_dir = detected
+            save_local_config({"comfy_dir": str(detected)})
+            return {"found": True, "comfy_dir": str(detected), "env": _inspect_setup_env()}
+        return {"found": False, "comfy_dir": "", "env": _inspect_setup_env()}
+
+    @app.get("/api/setup/download-status")
+    def api_setup_download_status() -> dict[str, Any]:
+        with dl_lock:
+            return dict(dl_state)
+
+    @app.post("/api/setup/download-cancel")
+    def api_setup_download_cancel() -> dict[str, Any]:
+        with dl_lock:
+            if dl_state["status"] == "running":
+                dl_state["cancelled"] = True
+            return dict(dl_state)
+
+    @app.post("/api/setup/download-models")
+    def api_setup_download_models(target: str = Form("required")) -> dict[str, Any]:
+        import httpx
+        from pixelgen.config import MODEL_REGISTRY, resolve_comfy_paths
+
+        _, _, effective_comfy = resolve_comfy_paths(cfg.comfy_dir)
+        if not effective_comfy.is_dir():
+            raise HTTPException(
+                status_code=400,
+                detail=f"ComfyUI folder does not exist: {effective_comfy}. Install ComfyUI Portable and save its folder path first.",
+            )
+
+        env = _inspect_setup_env()
+        found_map = {m["name"].lower(): bool(m.get("found")) for m in env.get("models", [])}
+
+        target_clean = target.strip().lower()
+        queue_items: list[dict[str, Any]] = []
+        for m in MODEL_REGISTRY:
+            if found_map.get(m["name"].lower()):
+                continue
+            if target_clean == "required" and m["required"]:
+                queue_items.append(m)
+            elif target_clean == "all":
+                queue_items.append(m)
+            elif target_clean == m["name"].lower():
+                queue_items.append(m)
+
+        if not queue_items:
+            return {"ok": True, "started": False, "message": "Selected model(s) are already installed!", "status": dict(dl_state)}
+
+        with dl_lock:
+            if dl_state["status"] == "running":
+                raise HTTPException(status_code=409, detail="A model download is already in progress.")
+            dl_state.update(
+                {
+                    "status": "running",
+                    "current_model": queue_items[0]["name"],
+                    "done_count": 0,
+                    "total_count": len(queue_items),
+                    "bytes_done": 0,
+                    "bytes_total": 0,
+                    "percent": 0.0,
+                    "speed_mb_s": 0.0,
+                    "error": "",
+                    "cancelled": False,
+                }
+            )
+
+        def _dl_worker() -> None:
+            models_root = effective_comfy / "models"
+            try:
+                with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0)) as http:
+                    for idx, item in enumerate(queue_items):
+                        with dl_lock:
+                            if dl_state["cancelled"]:
+                                dl_state["status"] = "cancelled"
+                                return
+                            dl_state["current_model"] = item["name"]
+                            dl_state["done_count"] = idx
+                            dl_state["bytes_done"] = 0
+                            dl_state["bytes_total"] = 0
+                            dl_state["percent"] = 0.0
+
+                        dest_dir = models_root / item["subdir"]
+                        dest_dir.mkdir(parents=True, exist_ok=True)
+                        dest_path = dest_dir / item["name"]
+                        part_path = dest_dir / f"{item['name']}.part"
+
+                        t0 = time.monotonic()
+                        got = 0
+                        with http.stream("GET", item["url"]) as resp:
+                            resp.raise_for_status()
+                            total = int(resp.headers.get("content-length") or 0)
+                            with dl_lock:
+                                dl_state["bytes_total"] = total
+                            with part_path.open("wb") as fh:
+                                for chunk in resp.iter_bytes(chunk_size=1024 * 512):
+                                    with dl_lock:
+                                        if dl_state["cancelled"]:
+                                            dl_state["status"] = "cancelled"
+                                            break
+                                    if not chunk:
+                                        continue
+                                    fh.write(chunk)
+                                    got += len(chunk)
+                                    dt = max(0.05, time.monotonic() - t0)
+                                    pct = (got * 100.0 / total) if total > 0 else 0.0
+                                    with dl_lock:
+                                        dl_state["bytes_done"] = got
+                                        dl_state["percent"] = round(pct, 1)
+                                        dl_state["speed_mb_s"] = round((got / (1024 * 1024)) / dt, 2)
+                        with dl_lock:
+                            if dl_state["cancelled"]:
+                                try:
+                                    part_path.unlink(missing_ok=True)
+                                except OSError:
+                                    pass
+                                dl_state["status"] = "cancelled"
+                                return
+                        part_path.replace(dest_path)
+
+                with dl_lock:
+                    dl_state["done_count"] = len(queue_items)
+                    dl_state["percent"] = 100.0
+                    dl_state["status"] = "done"
+            except Exception as exc:
+                with dl_lock:
+                    dl_state["status"] = "error"
+                    dl_state["error"] = f"{type(exc).__name__}: {exc}"
+
+        threading.Thread(target=_dl_worker, daemon=True).start()
+        return {"ok": True, "started": True, "queued": [m["name"] for m in queue_items]}
+
     @app.get("/api/meta")
     def api_meta() -> dict[str, Any]:
         presets = list_style_presets()

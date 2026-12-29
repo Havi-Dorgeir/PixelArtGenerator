@@ -1780,9 +1780,18 @@
       <button class="px-btn sm" onclick="closeSetupModal()">✕</button>
     </div>
     <div class="pane-body">
+      <div class="bevel-in" style="padding:8px 10px; font-size:11px; line-height:1.45; color:var(--text-dim); background:var(--panel-hi); margin-bottom:4px;">
+        <strong style="color:var(--amber);">0-GPU Ready:</strong> No NVIDIA GPU or ComfyUI? You can ALREADY use <strong>VFX Forge, Parallax, Palette Swap, 2D Normal Maps, Level Painter &amp; Local Rig</strong> right now!<br/>
+        <strong style="color:var(--teal);">For AI Generation:</strong> 1) Extract ComfyUI Portable → 2) Click <strong>Auto-Detect</strong> → 3) Click <strong>Download Required Models</strong>.
+      </div>
+
       <div class="field">
-        <label for="setupComfyDir">ComfyUI Folder</label>
-        <input type="text" id="setupComfyDir" placeholder="E:\ComfyUI" />
+        <label for="setupComfyDir">ComfyUI Folder (Standard or ComfyUI Windows Portable)</label>
+        <div style="display:flex; gap:6px;">
+          <input type="text" id="setupComfyDir" placeholder="C:\ComfyUI_windows_portable\ComfyUI" style="flex:1;" />
+          <button class="px-btn sm" id="btnAutoDetectComfy" onclick="autoDetectComfy()" title="Scan common folders for ComfyUI">🔍 Auto-Detect</button>
+          <a class="px-btn sm" href="https://github.com/comfyanonymous/ComfyUI/releases/latest" target="_blank" rel="noopener noreferrer" style="text-decoration:none; display:inline-flex; align-items:center;" title="Download official ComfyUI Windows Portable">⬇ Get ComfyUI</a>
+        </div>
       </div>
 
       <div class="field">
@@ -1791,13 +1800,24 @@
       </div>
 
       <div class="field">
-        <label for="setupAsepriteExe">Aseprite.exe Path (Optional — Pillow fallback active if empty)</label>
+        <label for="setupAsepriteExe">Aseprite.exe Path (Optional — built-in Pillow export works without Aseprite)</label>
         <input type="text" id="setupAsepriteExe" placeholder="(Optional) Leave empty for built-in Pillow export" />
       </div>
 
-      <div style="display:flex; gap:6px; align-items:center;">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button class="px-btn amber" id="btnSaveSetup" onclick="saveSetupPaths()">💾 Save Paths</button>
         <button class="px-btn sm" id="btnRecheckSetup" onclick="loadSetupStatus()">↻ Recheck</button>
+        <button class="px-btn teal sm" id="btnDlRequired" onclick="downloadModels('required')" title="Auto-download required SDXL + Pixel-Art LoRA into ComfyUI/models/">⬇ Download Required Models (~7.1 GB)</button>
+      </div>
+
+      <div class="bevel-in hidden" id="setupDlBox" style="padding:8px 10px; margin-top:4px; background:var(--panel-hi);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+          <span id="setupDlText" style="font-size:11px; color:var(--text);">Downloading...</span>
+          <button class="px-btn sm" id="btnDlCancel" onclick="cancelModelDownload()">✕ Cancel</button>
+        </div>
+        <div style="height:10px; background:var(--bg); border:1px solid var(--panel-edge); overflow:hidden;">
+          <div id="setupDlFill" style="height:100%; width:0%; background:var(--teal); transition:width 0.25s linear;"></div>
+        </div>
       </div>
 
       <div class="divider"></div>
@@ -3964,7 +3984,7 @@ function closeSetupModal() {
   document.getElementById('setupModal').classList.add('hidden');
 }
 
-function _setupRowHtml(title, subtitle, statusKind, badgeText) {
+function _setupRowHtml(title, subtitle, statusKind, badgeText, actionHtml = '') {
   const cls = statusKind === 'ok' ? 'ok' : (statusKind === 'warn' ? 'warn' : 'err');
   return `
     <div class="setup-row">
@@ -3972,7 +3992,10 @@ function _setupRowHtml(title, subtitle, statusKind, badgeText) {
         <div class="setup-row-title">${escapeHtml(title)}</div>
         ${subtitle ? `<div class="setup-row-sub">${escapeHtml(subtitle)}</div>` : ''}
       </div>
-      <span class="setup-badge ${cls}">${escapeHtml(badgeText)}</span>
+      <div style="display:flex; gap:6px; align-items:center;">
+        ${actionHtml}
+        <span class="setup-badge ${cls}">${escapeHtml(badgeText)}</span>
+      </div>
     </div>`;
 }
 
@@ -4029,15 +4052,98 @@ function renderSetupStatus(env) {
     const sub = m.category ? (m.name || m.path || '') : (m.path || m.rel_path || m.file || m.hint || '');
     const ok = Boolean(m.found ?? m.exists ?? m.ok);
     const isOpt = m.optional === true || m.required === false;
+    const sizeTxt = m.size_gb ? `${m.size_gb} GB` : '';
+    const dlBtn = (!ok && m.url && comfyDirOk)
+      ? `<button class="px-btn sm" onclick="downloadModels('${escapeHtml(m.name)}')" title="Auto-download into ComfyUI/models/${escapeHtml(m.subdir || '')}">⬇ ${escapeHtml(sizeTxt)}</button>`
+      : '';
     rows.push(_setupRowHtml(
       label,
       sub,
       ok ? 'ok' : (isOpt ? 'warn' : 'err'),
-      ok ? '✓ OK' : (isOpt ? '○ Optional / Fallback' : '✗ Missing')
+      ok ? '✓ OK' : (isOpt ? '○ Optional' : '✗ Missing'),
+      dlBtn
     ));
   }
 
+  const missingReq = modelList.some(m => m.required && !(m.found ?? m.exists ?? m.ok));
+  const dlReqBtn = document.getElementById('btnDlRequired');
+  if (dlReqBtn) dlReqBtn.classList.toggle('hidden', !missingReq || !comfyDirOk);
+
   document.getElementById('setupChecklist').innerHTML = rows.join('');
+}
+
+let _dlPollTimer = null;
+
+async function autoDetectComfy() {
+  try {
+    const resp = await fetch('/api/setup/autodetect', { method: 'POST' });
+    const data = await parseJsonSafe(resp);
+    if (data.env) renderSetupStatus(data.env);
+    if (data.found) {
+      showToast(`Found ComfyUI: ${data.comfy_dir}`, 'ok');
+    } else {
+      showToast('ComfyUI not found in standard folders — paste its path or click "Get ComfyUI".', 'warn');
+    }
+  } catch (err) {
+    showToast('Auto-detect failed: ' + err.message, 'err');
+  }
+}
+
+async function downloadModels(target) {
+  const fd = new FormData();
+  fd.append('target', target);
+  try {
+    const resp = await fetch('/api/setup/download-models', { method: 'POST', body: fd });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+    if (!data.started) {
+      showToast(data.message || 'Already installed!', 'ok');
+      return;
+    }
+    showToast(`Downloading ${(data.queued || []).length} model(s) from HuggingFace...`, 'ok');
+    document.getElementById('setupDlBox').classList.remove('hidden');
+    pollModelDownload();
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+async function cancelModelDownload() {
+  try {
+    await fetch('/api/setup/download-cancel', { method: 'POST' });
+    showToast('Download cancelled', 'warn');
+  } catch (_) {}
+}
+
+async function pollModelDownload() {
+  if (_dlPollTimer) clearTimeout(_dlPollTimer);
+  try {
+    const resp = await fetch('/api/setup/download-status');
+    const st = await parseJsonSafe(resp);
+    const box = document.getElementById('setupDlBox');
+    const txt = document.getElementById('setupDlText');
+    const fill = document.getElementById('setupDlFill');
+    if (st.status === 'running') {
+      box.classList.remove('hidden');
+      const mbDone = (st.bytes_done / (1024 * 1024)).toFixed(1);
+      const mbTot = st.bytes_total > 0 ? ` / ${(st.bytes_total / (1024 * 1024)).toFixed(0)} MB` : ' MB';
+      txt.textContent = `[${st.done_count + 1}/${st.total_count}] ${st.current_model} — ${mbDone}${mbTot} (${st.percent}% · ${st.speed_mb_s} MB/s)`;
+      fill.style.width = `${Math.min(100, st.percent || 0)}%`;
+      _dlPollTimer = setTimeout(pollModelDownload, 800);
+    } else if (st.status === 'done') {
+      fill.style.width = '100%';
+      txt.textContent = '✓ All queued models downloaded!';
+      showToast('Models downloaded! Rechecking setup...', 'ok');
+      loadSetupStatus();
+      setTimeout(() => box.classList.add('hidden'), 3500);
+    } else if (st.status === 'error') {
+      txt.textContent = `✗ Download error: ${st.error}`;
+      showToast('Download failed: ' + st.error, 'err');
+    } else if (st.status === 'cancelled') {
+      box.classList.add('hidden');
+      loadSetupStatus();
+    }
+  } catch (_) {}
 }
 
 async function loadSetupStatus() {

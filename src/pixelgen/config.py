@@ -21,13 +21,59 @@ _DEFAULT_COMFY_URL = "http://127.0.0.1:8188"
 _DEFAULT_ASEPRITE_EXE = r"C:\Program Files\Aseprite\Aseprite.exe"
 _ALLOWED_LOCAL_KEYS = ("comfy_dir", "comfy_url", "aseprite_exe", "output_dir")
 
-_EXPECTED_MODELS: tuple[tuple[str, str, bool], ...] = (
-    ("sd_xl_base_1.0.safetensors", "SDXL Base", True),
-    ("pixel-art-xl.safetensors", "Pixel Art LoRA", True),
-    ("controlnet-scribble-sdxl-1.0.safetensors", "ControlNet Scribble", False),
-    ("controlnet-depth-sdxl-1.0.safetensors", "ControlNet Depth (3D)", False),
-    ("ip-adapter-plus_sdxl_vit-h.safetensors", "IP-Adapter (4/8-Dir)", False),
-    ("hunyuan3d-dit-v2_fp16.safetensors", "Hunyuan3D-2.0 (3D)", False),
+MODEL_REGISTRY: tuple[dict[str, Any], ...] = (
+    {
+        "name": "sd_xl_base_1.0.safetensors",
+        "category": "SDXL Base",
+        "subdir": "checkpoints",
+        "required": True,
+        "size_gb": 6.94,
+        "url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors",
+    },
+    {
+        "name": "pixel-art-xl.safetensors",
+        "category": "Pixel Art LoRA",
+        "subdir": "loras",
+        "required": True,
+        "size_gb": 0.17,
+        "url": "https://huggingface.co/nerijs/pixel-art-xl/resolve/main/pixel-art-xl.safetensors",
+    },
+    {
+        "name": "controlnet-scribble-sdxl-1.0.safetensors",
+        "category": "ControlNet Scribble (Weapons & Poses)",
+        "subdir": "controlnet",
+        "required": False,
+        "size_gb": 2.50,
+        "url": "https://huggingface.co/xinsir/controlnet-scribble-sdxl-1.0/resolve/main/diffusion_pytorch_model.safetensors",
+    },
+    {
+        "name": "controlnet-depth-sdxl-1.0.safetensors",
+        "category": "ControlNet Depth (3D 4/8-Dir)",
+        "subdir": "controlnet",
+        "required": False,
+        "size_gb": 2.50,
+        "url": "https://huggingface.co/xinsir/controlnet-depth-sdxl-1.0/resolve/main/diffusion_pytorch_model.safetensors",
+    },
+    {
+        "name": "ip-adapter-plus_sdxl_vit-h.safetensors",
+        "category": "IP-Adapter (4/8-Dir)",
+        "subdir": "ipadapter",
+        "required": False,
+        "size_gb": 0.85,
+        "url": "https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter-plus_sdxl_vit-h.safetensors",
+    },
+    {
+        "name": "hunyuan3d-dit-v2_fp16.safetensors",
+        "category": "Hunyuan3D-2.0 (3D Mesh)",
+        "subdir": "diffusion_models",
+        "required": False,
+        "size_gb": 2.20,
+        "url": "https://huggingface.co/Comfy-Org/Hunyuan3D_2.0_repackaged/resolve/main/split_files/diffusion_models/hunyuan3d-dit-v2_fp16.safetensors",
+    },
+)
+
+_EXPECTED_MODELS: tuple[tuple[str, str, bool], ...] = tuple(
+    (m["name"], m["category"], m["required"]) for m in MODEL_REGISTRY
 )
 
 _MODEL_SUBDIRS: tuple[str, ...] = (
@@ -148,9 +194,63 @@ class PipelineConfig(BaseModel):
         return self.aseprite_exe
 
 
+def resolve_comfy_paths(comfy_dir: Path) -> tuple[Path | None, Path | None, Path]:
+    """Resolve `(python_exe, main_py, effective_comfy_dir)` for standard venv AND ComfyUI Windows Portable.
+
+    Handles all common user-supplied folders:
+    - `E:\\ComfyUI` (with `.venv\\Scripts\\python.exe` or `venv\\Scripts\\python.exe`)
+    - `C:\\ComfyUI_windows_portable\\ComfyUI` (with `..\\python_embeded\\python.exe`)
+    - `C:\\ComfyUI_windows_portable` (outer portable root containing `ComfyUI\\main.py` & `python_embeded\\python.exe`)
+    """
+    base = Path(comfy_dir)
+    effective = base
+    main_py: Path | None = None
+
+    if (base / "main.py").is_file():
+        main_py = base / "main.py"
+        effective = base
+    elif (base / "ComfyUI" / "main.py").is_file():
+        main_py = base / "ComfyUI" / "main.py"
+        effective = base / "ComfyUI"
+
+    python_candidates = (
+        effective / ".venv" / "Scripts" / "python.exe",
+        effective / "venv" / "Scripts" / "python.exe",
+        effective.parent / "python_embeded" / "python.exe",
+        base / "python_embeded" / "python.exe",
+        effective / ".venv" / "bin" / "python",
+        effective / "venv" / "bin" / "python",
+    )
+    python_exe = next((p for p in python_candidates if p.is_file()), None)
+    return python_exe, main_py, effective
+
+
+def auto_detect_comfy_dir() -> Path | None:
+    """Scan common Windows/user locations for an installed ComfyUI or ComfyUI Portable folder."""
+    home = Path.home()
+    candidates = [
+        Path(r"E:\ComfyUI"),
+        Path(r"C:\ComfyUI"),
+        Path(r"D:\ComfyUI"),
+        Path(r"C:\ComfyUI_windows_portable\ComfyUI"),
+        Path(r"D:\ComfyUI_windows_portable\ComfyUI"),
+        Path(r"E:\ComfyUI_windows_portable\ComfyUI"),
+        home / "ComfyUI",
+        home / "Desktop" / "ComfyUI_windows_portable" / "ComfyUI",
+        home / "Downloads" / "ComfyUI_windows_portable" / "ComfyUI",
+        home / "Documents" / "ComfyUI",
+    ]
+    for cand in candidates:
+        py_exe, main_py, eff = resolve_comfy_paths(cand)
+        if py_exe is not None and main_py is not None:
+            return eff
+    return None
+
+
 def inspect_environment(config: PipelineConfig) -> dict[str, Any]:
     """Inspect local ComfyUI installation, Aseprite availability, and required/optional models."""
-    models_root = config.comfy_dir / "models"
+    py_exe, main_py, effective_comfy = resolve_comfy_paths(config.comfy_dir)
+    models_root = effective_comfy / "models"
     found_files: set[str] = set()
 
     if models_root.is_dir():
@@ -170,17 +270,22 @@ def inspect_environment(config: PipelineConfig) -> dict[str, Any]:
 
     models = [
         {
-            "name": name,
-            "category": category,
-            "found": name.lower() in found_files,
-            "required": required,
+            "name": m["name"],
+            "category": m["category"],
+            "subdir": m["subdir"],
+            "size_gb": m["size_gb"],
+            "url": m["url"],
+            "found": m["name"].lower() in found_files,
+            "required": m["required"],
         }
-        for name, category, required in _EXPECTED_MODELS
+        for m in MODEL_REGISTRY
     ]
 
     return {
-        "comfy_dir": str(config.comfy_dir),
-        "comfy_dir_exists": config.comfy_dir.is_dir(),
+        "comfy_dir": str(effective_comfy),
+        "comfy_dir_exists": effective_comfy.is_dir(),
+        "comfy_launchable": (py_exe is not None and main_py is not None),
+        "comfy_python": str(py_exe) if py_exe else "",
         "comfy_url": config.comfy_url,
         "aseprite_exe": str(config.aseprite_exe),
         "aseprite_installed": config.aseprite_exe.is_file(),

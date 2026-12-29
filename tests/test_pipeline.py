@@ -1607,3 +1607,37 @@ def test_weapon_templates_straightening_grip_and_autoscale() -> None:
     explicit_img, _, _ = prepare_weapon_sprite(tiny_sword, char_height=96, weapon_scale=0.5, auto_scale=True)
     assert explicit_img.height == 8
 
+
+def test_comfy_portable_resolution_and_setup_downloader_api(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from pixelgen.config import PipelineConfig, inspect_environment, resolve_comfy_paths
+    from pixelgen.web import create_app
+
+    # 1. ComfyUI Windows Portable layout: outer root AND inner ComfyUI/ subfolder both resolve python_embeded!
+    portable_root = tmp_path / "ComfyUI_windows_portable"
+    (portable_root / "python_embeded").mkdir(parents=True)
+    (portable_root / "python_embeded" / "python.exe").write_bytes(b"")
+    (portable_root / "ComfyUI" / "models" / "loras").mkdir(parents=True)
+    (portable_root / "ComfyUI" / "main.py").write_text("# comfy", encoding="utf-8")
+    (portable_root / "ComfyUI" / "models" / "loras" / "pixel-art-xl.safetensors").write_bytes(b"0")
+
+    for given in (portable_root, portable_root / "ComfyUI"):
+        py_exe, main_py, eff = resolve_comfy_paths(given)
+        assert py_exe is not None and py_exe.name == "python.exe"
+        assert main_py is not None and main_py.name == "main.py"
+        assert eff == portable_root / "ComfyUI"
+
+    cfg = PipelineConfig(comfy_dir=portable_root, output_dir=tmp_path / "out")
+    env = inspect_environment(cfg)
+    assert env["comfy_launchable"] is True
+    lora = next(m for m in env["models"] if m["name"] == "pixel-art-xl.safetensors")
+    assert lora["found"] is True and lora["subdir"] == "loras" and lora["url"].startswith("https://huggingface.co/")
+
+    # 2. Setup downloader status & autodetect endpoints respond cleanly
+    client = TestClient(create_app(cfg))
+    r_dl = client.get("/api/setup/download-status")
+    assert r_dl.status_code == 200 and r_dl.json()["status"] == "idle"
+    r_auto = client.post("/api/setup/autodetect")
+    assert r_auto.status_code == 200 and "found" in r_auto.json()
+
+
