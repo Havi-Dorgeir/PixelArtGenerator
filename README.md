@@ -5,6 +5,7 @@
 # PixelArtGenerator (`pixelgen` / PixelGen Forge)
 
 [![Support on Ko-fi](https://img.shields.io/badge/Support_on-Ko--fi-ff5e5b?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/havidorgeir)
+[![Monobank Jar](https://img.shields.io/badge/Monobank-Jar-111111?style=flat-square)](https://send.monobank.ua/jar/6hBuKEWiqF)
 
 An autonomous, data-driven pipeline for generating **true game-ready pixel art** — not downscaled blurry AI images.
 

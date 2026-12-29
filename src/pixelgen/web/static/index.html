@@ -1052,7 +1052,7 @@
       </select>
       <button class="px-btn sm" id="btnThemeSettings" onclick="openThemeModal()" title="Themes &amp; Holiday Settings">❄ Theme</button>
       <button class="px-btn sm" id="btnSetupModal" data-i18n="btn_setup" onclick="openSetupModal()" title="Setup &amp; Paths Doctor">🩺 Setup</button>
-      <a class="px-btn sm" id="btnSupport" href="https://ko-fi.com/havidorgeir" target="_blank" rel="noopener noreferrer" title="Support PixelGen Forge on Ko-fi (optional)" style="text-decoration:none; display:inline-flex; align-items:center;">♥ Support</a>
+      <button class="px-btn sm" id="btnSupport" onclick="openSupportModal()" title="Support PixelGen Forge (optional)">♥ Support</button>
       <span class="led" id="comfyLed"></span>
       <span id="comfyStatus">ComfyUI: checking...</span>
       <button class="px-btn sm" data-i18n="btn_free_vram" onclick="freeVram()" title="Flush CUDA VRAM cache">Free VRAM</button>
@@ -1752,6 +1752,27 @@
 </div>
 
 <!-- SETUP & PATHS DOCTOR MODAL -->
+<!-- SUPPORT MODAL (Optional Voluntary Donations) -->
+<div class="modal-backdrop hidden" id="supportModal" onclick="if(event.target===this) closeSupportModal()">
+  <div class="modal-win bevel-out" style="max-width:420px; width:92vw;">
+    <div class="pane-title">
+      <span>♥ SUPPORT PIXELGEN FORGE</span>
+      <button class="px-btn sm" onclick="closeSupportModal()">✕</button>
+    </div>
+    <div class="pane-body" style="display:flex; flex-direction:column; gap:10px;">
+      <div style="font-size:12px; color:var(--text-dim); line-height:1.45;">
+        PixelGen Forge is free &amp; open-source. If it saved you hours of pixel cleanup, optional coffee support is always appreciated:
+      </div>
+      <a class="px-btn amber" href="https://ko-fi.com/havidorgeir" target="_blank" rel="noopener noreferrer" style="text-decoration:none; text-align:center; padding:8px;">
+        ☕ Ko-fi (International)
+      </a>
+      <a class="px-btn" href="https://send.monobank.ua/jar/6hBuKEWiqF" target="_blank" rel="noopener noreferrer" style="text-decoration:none; text-align:center; padding:8px;">
+        🐾 Monobank Jar (UA / Card / Apple Pay)
+      </a>
+    </div>
+  </div>
+</div>
+
 <div class="modal-backdrop hidden" id="setupModal" onclick="if(event.target===this) closeSetupModal()">
   <div class="modal-win setup-win bevel-out">
     <div class="pane-title">
@@ -3926,6 +3947,14 @@ function closeThemeModal() {
 }
 
 /* ---------- SETUP & PATHS DOCTOR MODAL ---------- */
+function openSupportModal() {
+  document.getElementById('supportModal').classList.remove('hidden');
+}
+
+function closeSupportModal() {
+  document.getElementById('supportModal').classList.add('hidden');
+}
+
 function openSetupModal() {
   document.getElementById('setupModal').classList.remove('hidden');
   loadSetupStatus();
